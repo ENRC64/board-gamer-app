@@ -77,7 +77,7 @@ void main() {
     expect((await suggestions()).docs, hasLength(1));
   });
 
-  test('eigene Bearbeitung behält ID, Urheber und Erstellungszeit', () async {
+  test('eigene Bearbeitung behält ID, User und Erstellungszeit', () async {
     final id = await ownSuggestion();
     final before = (await suggestions()).docs.single.data();
     await repo.update(

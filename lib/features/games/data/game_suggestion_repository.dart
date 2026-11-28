@@ -4,7 +4,7 @@ import 'package:board_gamer_app/features/games/domain/game_suggestion_rules.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// Firestore-Zugriff auf die Sammlung „gameSuggestions“: Live-Stream sowie
-/// Anlegen, Ändern und Löschen. Prüft Eingaben und dass nur der Urheber
+/// Anlegen, Ändern und Löschen. Prüft Eingaben und dass nur der User
 /// den eigenen Vorschlag ändern oder löschen darf.
 class GameSuggestionRepository {
   const GameSuggestionRepository(this._db);

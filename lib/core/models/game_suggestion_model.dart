@@ -3,7 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firestore_converters.dart';
 
 // Spielvorschlag - terminunabhängig
-/// Datenmodell eines Spielvorschlags (Titel, Beschreibung, Spielerzahl, Urheber).
+/// Datenmodell eines Spielvorschlags (Titel, Beschreibung, Spielerzahl, User).
 /// Wandelt zwischen Firestore-Dokument und Dart-Objekt um (fromMap, toCreateMap,
 /// toUpdateMap).
 class GameSuggestionModel {

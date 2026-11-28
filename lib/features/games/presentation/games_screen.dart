@@ -204,7 +204,7 @@ class _EmptyHint extends StatelessWidget {
   }
 }
 
-/// Listeneintrag eines Vorschlags mit Titel, Spielerzahl, Urheber-Avatar
+/// Listeneintrag eines Vorschlags mit Titel, Spielerzahl, User-Avatar
 /// und (für eigene Vorschläge) Bearbeiten/Löschen.
 class _SuggestionTile extends StatelessWidget {
   const _SuggestionTile({
