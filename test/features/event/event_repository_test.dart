@@ -137,14 +137,16 @@ void main() {
         currentUserId: 'anna',
       );
       expect(
-        repo.deleteEvent(eventId: id, currentUserId: 'anna'),
+        repo.cancelEvent(eventId: id, currentUserId: 'anna'),
         failure('geplante'),
       );
     });
 
-    test('Absagen löscht den Termin', () async {
-      await repo.deleteEvent(eventId: id, currentUserId: 'anna');
-      expect((await db.collection('events').doc(id).get()).exists, isFalse);
+    test('Absagen speichert cancelled statt den Termin zu löschen', () async {
+      await repo.cancelEvent(eventId: id, currentUserId: 'anna');
+      final cancelled = await db.collection('events').doc(id).get();
+      expect(cancelled.exists, isTrue);
+      expect(cancelled.data()!['status'], 'cancelled');
     });
   });
 
@@ -164,6 +166,20 @@ void main() {
         expect(next?.hostId, 'anna');
       },
     );
+
+    test('Absagter Termin ist kein aktueller oder geplanter Termin', () async {
+      final cancelled = await db.collection('events').add({
+        'date': Timestamp.fromDate(future),
+        'hostId': 'anna',
+        'status': 'cancelled',
+      });
+      expect(await repo.watchNextEvent().first, isNull);
+      expect(await repo.watchPlannedEvents().first, isEmpty);
+      expect(
+        (await db.collection('events').doc(cancelled.id).get()).exists,
+        isTrue,
+      );
+    });
 
     test('watchPastEvents sortiert neueste zuerst', () async {
       for (final d in [1, 20, 10]) {

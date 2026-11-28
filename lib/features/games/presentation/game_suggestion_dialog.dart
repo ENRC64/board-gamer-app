@@ -1,14 +1,15 @@
-import 'package:board_gamer_app/features/games/presentation/game_suggestion_controller_provider.dart';
+﻿import 'package:board_gamer_app/features/games/presentation/game_suggestion_controller_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/game_suggestion_model.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../event/data/event_failure.dart';
+import '../data/event_game_link_repository.dart';
 import '../domain/game_suggestion_rules.dart';
 
-/// Öffnet das Formular zum Anlegen oder Bearbeiten. Es schließt sich nur nach
-/// bestätigtem Speichern oder über „Abbrechen“.
+/// Ã–ffnet das Formular zum Anlegen oder Bearbeiten. Es schlieÃŸt sich nur nach
+/// bestÃ¤tigtem Speichern oder Ã¼ber â€žAbbrechenâ€œ.
 Future<void> showGameSuggestionDialog(
   BuildContext context, {
   GameSuggestionModel? suggestion,
@@ -108,9 +109,16 @@ class _GameSuggestionDialogState extends ConsumerState<GameSuggestionDialog> {
     });
   }
 
+  bool _canEdit(bool usageReady) => !_saving && usageReady;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final usage = widget.suggestion == null
+        ? null
+        : ref.watch(gameSuggestionUsageProvider(widget.suggestion!.id));
+    final usageReady = usage == null || usage.hasValue;
+    final locked = usage?.value?.isAssigned ?? false;
     return PopScope(
       canPop: !_saving,
       child: AlertDialog(
@@ -124,10 +132,30 @@ class _GameSuggestionDialogState extends ConsumerState<GameSuggestionDialog> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (usage?.isLoading ?? false) const LinearProgressIndicator(),
+                if (usage?.hasError ?? false)
+                  Text(
+                    'Der Zuordnungsstatus konnte nicht geladen werden. '
+                    'Bitte schlieÃŸe den Dialog und versuche es erneut.',
+                    key: const Key('suggestionUsageError'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                if (locked) ...[
+                  Text(
+                    'Das Spiel ist einem Termin zugeordnet. Titel und '
+                    'Beschreibung sind gesperrt, die Spielerzahl kann '
+                    'geÃ¤ndert werden.',
+                    key: const Key('suggestionLockedHint'),
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
                 TextFormField(
                   key: const Key('suggestionTitleField'),
                   controller: _title,
-                  enabled: !_saving,
+                  enabled: _canEdit(usageReady) && !locked,
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(
                     labelText: 'Titel des Spiels',
@@ -139,7 +167,7 @@ class _GameSuggestionDialogState extends ConsumerState<GameSuggestionDialog> {
                 TextFormField(
                   key: const Key('suggestionDescriptionField'),
                   controller: _description,
-                  enabled: !_saving,
+                  enabled: _canEdit(usageReady) && !locked,
                   minLines: 1,
                   maxLines: 3,
                   decoration: const InputDecoration(
@@ -154,7 +182,7 @@ class _GameSuggestionDialogState extends ConsumerState<GameSuggestionDialog> {
                       child: TextFormField(
                         key: const Key('suggestionMinField'),
                         controller: _minPlayers,
-                        enabled: !_saving,
+                        enabled: _canEdit(usageReady),
                         keyboardType: TextInputType.number,
                         decoration: const InputDecoration(
                           labelText: 'Min. Spieler',
@@ -167,7 +195,7 @@ class _GameSuggestionDialogState extends ConsumerState<GameSuggestionDialog> {
                       child: TextFormField(
                         key: const Key('suggestionMaxField'),
                         controller: _maxPlayers,
-                        enabled: !_saving,
+                        enabled: _canEdit(usageReady),
                         keyboardType: TextInputType.number,
                         decoration: const InputDecoration(
                           labelText: 'Max. Spieler',
@@ -199,7 +227,7 @@ class _GameSuggestionDialogState extends ConsumerState<GameSuggestionDialog> {
           FilledButton(
             key: const Key('suggestionSaveButton'),
             style: FilledButton.styleFrom(minimumSize: const Size(64, 40)),
-            onPressed: _saving ? null : _save,
+            onPressed: !_canEdit(usageReady) ? null : _save,
             child: _saving
                 ? const SizedBox.square(
                     dimension: 20,
@@ -208,7 +236,7 @@ class _GameSuggestionDialogState extends ConsumerState<GameSuggestionDialog> {
                 : Text(
                     widget.suggestion == null
                         ? 'Speichern'
-                        : 'Änderungen speichern',
+                        : 'Ã„nderungen speichern',
                   ),
           ),
         ],

@@ -54,6 +54,18 @@ class EventRepository {
         );
   }
 
+  /// Alle geplanten Termine, nach Datum aufsteigend (Zuordnungsdialog).
+  Stream<List<EventModel>> watchPlannedEvents() {
+    return _events
+        .where('status', isEqualTo: EventStatus.planned.name)
+        .snapshots()
+        .map(
+          (query) =>
+              query.docs.map((d) => EventModel.fromMap(d.id, d.data())).toList()
+                ..sort((a, b) => a.date.compareTo(b.date)),
+        );
+  }
+
   /// Legt den nächsten Termin an (US-01, US-02).
   ///
   /// Prüft: Datum liegt in der Zukunft; es gibt noch keinen kommenden Termin
@@ -150,15 +162,15 @@ class EventRepository {
     });
   }
 
-  /// Sagt einen geplanten Termin ab, indem er gelöscht wird (A-06).
-  Future<void> deleteEvent({
+  /// Sagt einen geplanten Termin ab; Zuordnungen bleiben als Historie erhalten.
+  Future<void> cancelEvent({
     required String eventId,
     required String currentUserId,
   }) async {
     final event = await _load(eventId);
     _requireHost(event, currentUserId);
     _requirePlanned(event);
-    await _events.doc(eventId).delete();
+    await _events.doc(eventId).update({'status': EventStatus.cancelled.name});
   }
 
   Future<EventModel> _load(String eventId) async {
@@ -195,6 +207,11 @@ final nextEventProvider = StreamProvider<EventModel?>(
 /// Abgeschlossene Termine, live.
 final pastEventsProvider = StreamProvider<List<EventModel>>(
   (ref) => ref.watch(eventRepositoryProvider).watchPastEvents(),
+);
+
+/// Geplante Termine, live, nach Datum sortiert.
+final plannedEventsProvider = StreamProvider<List<EventModel>>(
+  (ref) => ref.watch(eventRepositoryProvider).watchPlannedEvents(),
 );
 
 /// Wer laut Rotation den nächsten Termin ausrichtet (A-05).

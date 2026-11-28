@@ -123,7 +123,9 @@ void main() {
       expect(find.text('Noch kein Termin'), findsOneWidget);
     });
 
-    testWidgets('Gastgeber sagt den Termin ab', (tester) async {
+    testWidgets('Gastgeber sagt Termin ab und Historie bleibt erhalten', (
+      tester,
+    ) async {
       final id = await addEvent();
       await openAs(tester, 'anna');
 
@@ -133,7 +135,9 @@ void main() {
       await tester.tap(find.text('Absagen'));
       await tester.pumpAndSettle();
 
-      expect((await db.collection('events').doc(id).get()).exists, isFalse);
+      final cancelled = await db.collection('events').doc(id).get();
+      expect(cancelled.exists, isTrue);
+      expect(cancelled.data()!['status'], 'cancelled');
       expect(find.text('Termin ansetzen'), findsOneWidget);
     });
   });

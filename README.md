@@ -9,6 +9,11 @@ Flutter · Firebase (Auth, Firestore) · Riverpod · go_router
 - `lib/` Quellcode (feature-basiert)
 - `test/` Tests
 
+## Spielvorschläge und Terminzuordnungen
+- Globale Spiele liegen in `gameSuggestions`; ihre Modelldaten enthalten keine Terminzuordnungen.
+- Zuordnungen liegen unter `events/{eventId}/assignedGameSuggestions/{suggestionId}`. `gameSuggestionUsage/{suggestionId}` hält den atomar gepflegten Zähler für Bearbeitungs- und Löschsperren.
+- Abgesagte Termine erhalten den Status `cancelled`; Zuordnungen und Usage-Zähler bleiben als Historie erhalten.
+
 ## Setup
 _wird in T-69 ergänzt_
 

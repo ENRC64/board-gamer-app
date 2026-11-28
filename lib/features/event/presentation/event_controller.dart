@@ -32,7 +32,7 @@ class EventController extends AsyncNotifier<void> {
       _status(eventId, EventStatus.completed);
 
   Future<bool> cancel(String eventId) =>
-      _run(() => _repo.deleteEvent(eventId: eventId, currentUserId: _uid));
+      _run(() => _repo.cancelEvent(eventId: eventId, currentUserId: _uid));
 
   Future<bool> _status(String eventId, EventStatus next) => _run(
     () => _repo.updateStatus(eventId: eventId, next: next, currentUserId: _uid),

@@ -12,6 +12,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_indicator.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../games/presentation/event_games_section.dart';
 import '../../status/presentation/status_section.dart';
 import '../data/event_repository.dart';
 import 'event_card.dart';
@@ -68,6 +69,8 @@ class _EventView extends ConsumerWidget {
           const SizedBox(height: AppSpacing.md),
           _HostActions(event: event),
         ],
+        const SizedBox(height: AppSpacing.lg),
+        EventGamesSection(eventId: event.id),
         const SizedBox(height: AppSpacing.lg),
         StatusSection(event: event),
       ],
@@ -150,7 +153,9 @@ class _HostActions extends ConsumerWidget {
                   final ok = await confirm(
                     context,
                     title: 'Termin absagen?',
-                    message: 'Der Termin wird für alle gelöscht.',
+                    message:
+                        'Der Termin wird abgesagt. Zuordnungen bleiben '
+                        'als Historie erhalten.',
                     confirmLabel: 'Absagen',
                     destructive: true,
                   );

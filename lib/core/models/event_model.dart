@@ -1,18 +1,29 @@
 import 'firestore_converters.dart';
 
-/// Lebenszyklus eines Spieltermins (A-06): planned → active → completed.
+/// Lebenszyklus eines Spieltermins (A-06), einschließlich geplanter Absage.
 enum EventStatus {
   planned,
   active,
-  completed;
+  completed,
+  cancelled;
 
   static EventStatus fromName(String? name) => EventStatus.values.firstWhere(
     (s) => s.name == name,
     orElse: () => EventStatus.planned,
   );
 
-  /// Erlaubt sind nur Schritte vorwärts um genau eine Stufe.
-  bool canTransitionTo(EventStatus next) => next.index == index + 1;
+  /// Erlaubt sind geplant → laufend/abgesagt und laufend → abgeschlossen.
+  bool canTransitionTo(EventStatus next) {
+    switch (this) {
+      case EventStatus.planned:
+        return next == EventStatus.active || next == EventStatus.cancelled;
+      case EventStatus.active:
+        return next == EventStatus.completed;
+      case EventStatus.completed:
+      case EventStatus.cancelled:
+        return false;
+    }
+  }
 }
 
 /// Spieltermin, gespeichert unter `/events/{eventId}`.
