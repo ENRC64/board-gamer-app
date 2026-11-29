@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/models/status_message_model.dart';
 import '../auth/data/auth_repository.dart';
-import '../event/data/event_repository.dart';
+import '../event/data/event_providers.dart';
 import '../status/data/status_repository.dart';
 import 'notification_service.dart';
 

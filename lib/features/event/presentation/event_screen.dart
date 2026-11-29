@@ -12,11 +12,12 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_indicator.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../games/data/event_game_link_providers.dart';
 import '../../games/presentation/event_games_section.dart';
 import '../../status/presentation/status_section.dart';
-import '../data/event_repository.dart';
+import '../data/event_providers.dart';
 import 'event_card.dart';
-import 'event_controller.dart';
+import 'event_controller_provider.dart';
 
 /// Startseite „Termin“ (T-42): zeigt den nächsten Spieltermin (US-01) oder,
 /// wenn es keinen gibt, wer als Nächstes einlädt (US-02).
@@ -68,11 +69,75 @@ class _EventView extends ConsumerWidget {
         if (isHost) ...[
           const SizedBox(height: AppSpacing.md),
           _HostActions(event: event),
+          const SizedBox(height: AppSpacing.md),
+          _VotingHostSection(event: event, now: now),
         ],
         const SizedBox(height: AppSpacing.lg),
         EventGamesSection(eventId: event.id),
         const SizedBox(height: AppSpacing.lg),
         StatusSection(event: event),
+      ],
+    );
+  }
+}
+
+/// Frist der Spieleabstimmung; nur für den Gastgeber sichtbar.
+class _VotingHostSection extends ConsumerWidget {
+  const _VotingHostSection({required this.event, required this.now});
+
+  final EventModel event;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(eventControllerProvider.notifier);
+    final busy = ref.watch(eventControllerProvider).isLoading;
+    final eventLinks = ref.watch(eventLinksProvider(event.id));
+    final isOpen = event.isVotingOpenAt(now);
+
+    return ExpansionTile(
+      key: const Key('votingHostPanel'),
+      title: Text('Voting (${isOpen ? 'offen' : 'geschlossen'})'),
+      childrenPadding: const EdgeInsets.all(AppSpacing.md),
+      children: [
+        if (eventLinks.asData?.value.isEmpty == true)
+          const Text(
+            'Noch keine Spiele für den Termin vorgeschlagen.',
+            key: Key('votingGamesEmpty'),
+          ),
+        OutlinedButton.icon(
+          key: const Key('setVotingDeadlineButton'),
+          onPressed: busy
+              ? null
+              : () async {
+                  final deadline = await pickDateTime(
+                    context,
+                    initial: event.votingDeadline,
+                  );
+                  if (deadline != null) {
+                    await controller.updateVotingDeadline(event.id, deadline);
+                  }
+                },
+          icon: const Icon(Icons.edit_calendar_outlined),
+          label: const Text('Abstimmungsende festlegen'),
+        ),
+        TextButton.icon(
+          key: const Key('closeVotingButton'),
+          onPressed: busy
+              ? null
+              : () => controller.updateVotingDeadline(event.id, now),
+          icon: const Icon(Icons.lock_outline),
+          label: const Text('Voting jetzt schließen'),
+        ),
+        if (event.status == EventStatus.planned && event.votingDeadline != null)
+          TextButton.icon(
+            key: const Key('clearVotingDeadlineButton'),
+            onPressed: busy
+                ? null
+                : () => controller.updateVotingDeadline(event.id, null),
+            icon: const Icon(Icons.lock_open_outlined),
+            label: const Text('Voting-Frist aufheben'),
+          ),
       ],
     );
   }

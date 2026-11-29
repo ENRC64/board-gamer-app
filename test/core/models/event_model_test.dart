@@ -38,6 +38,28 @@ void main() {
     expect(EventStatus.fromName(null), EventStatus.planned);
   });
 
+  test(
+    'Voting-Frist null bedeutet offen; Frist schließt exakt zum Zeitpunkt',
+    () {
+      final beforeDeadline = DateTime(2026, 11, 30, 11, 59);
+      final deadline = DateTime(2026, 11, 30, 12);
+      final openEvent = EventModel(
+        id: 'e2',
+        date: event.date,
+        hostId: event.hostId,
+        hostName: event.hostName,
+        address: event.address,
+      );
+      expect(openEvent.isVotingOpenAt(beforeDeadline), isTrue);
+      expect(event.isVotingOpenAt(beforeDeadline), isTrue);
+      expect(event.isVotingOpenAt(deadline), isFalse);
+      expect(
+        event.isVotingOpenAt(deadline.add(const Duration(seconds: 1))),
+        isFalse,
+      );
+    },
+  );
+
   test('Statusübergänge nur eine Stufe vorwärts (A-06)', () {
     expect(EventStatus.planned.canTransitionTo(EventStatus.active), isTrue);
     expect(EventStatus.active.canTransitionTo(EventStatus.completed), isTrue);

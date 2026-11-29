@@ -148,6 +148,66 @@ void main() {
       expect(cancelled.exists, isTrue);
       expect(cancelled.data()!['status'], 'cancelled');
     });
+
+    test('Gastgeber setzt und schließt das Voting mit der Frist', () async {
+      final deadline = DateTime(2026, 12, 1, 18);
+      await repo.updateVotingDeadline(
+        eventId: id,
+        deadline: deadline,
+        currentUserId: 'anna',
+      );
+      var doc = await db.collection('events').doc(id).get();
+      expect(doc.data()!['votingDeadline'], Timestamp.fromDate(deadline));
+
+      await repo.updateVotingDeadline(
+        eventId: id,
+        deadline: now,
+        currentUserId: 'anna',
+      );
+      doc = await db.collection('events').doc(id).get();
+      expect(doc.data()!['votingDeadline'], Timestamp.fromDate(now));
+      expect(doc.data()!['status'], 'planned');
+
+      await repo.updateVotingDeadline(
+        eventId: id,
+        deadline: null,
+        currentUserId: 'anna',
+      );
+      doc = await db.collection('events').doc(id).get();
+      expect(doc.data()!['votingDeadline'], isNull);
+    });
+
+    test('Nicht-Gastgeber kann die Voting-Frist nicht ändern', () {
+      expect(
+        repo.updateVotingDeadline(
+          eventId: id,
+          deadline: now,
+          currentUserId: 'ben',
+        ),
+        failure('Gastgeber'),
+      );
+    });
+
+    test('Voting-Frist kann nach Start nicht mehr aufgehoben werden', () async {
+      await repo.updateVotingDeadline(
+        eventId: id,
+        deadline: now,
+        currentUserId: 'anna',
+      );
+      await repo.updateStatus(
+        eventId: id,
+        next: EventStatus.active,
+        currentUserId: 'anna',
+      );
+      expect(
+        repo.updateVotingDeadline(
+          eventId: id,
+          deadline: null,
+          currentUserId: 'anna',
+        ),
+        failure('geplante'),
+      );
+    });
   });
 
   group('Streams', () {

@@ -54,6 +54,10 @@ class EventModel {
   /// Ende des Spiele-Votings (US-04).
   final DateTime? votingDeadline;
 
+  /// Ob das Spiele-Voting zum angegebenen Zeitpunkt noch offen ist.
+  bool isVotingOpenAt(DateTime now) =>
+      votingDeadline == null || now.isBefore(votingDeadline!);
+
   /// Frist der Essensabstimmung (A-13, US-07, US-08). Standard: 48 h vor
   /// dem Termin. Die Erinnerung (A-14) liegt 24 h davor und wird daraus
   /// berechnet, nicht gespeichert.

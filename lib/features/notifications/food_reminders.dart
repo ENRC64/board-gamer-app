@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/event_model.dart';
 import '../auth/data/auth_repository.dart';
-import '../event/data/event_repository.dart';
+import '../event/data/event_providers.dart';
 import '../food/data/food_vote_reader.dart';
 import '../food/domain/food_reminder.dart';
 import 'notification_service.dart';

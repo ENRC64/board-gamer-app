@@ -15,7 +15,24 @@ service cloud.firestore {
 
     // Felder, die nur der Gastgeber eines Termins ändern darf.
     function hostOnlyFields() {
-      return ['status', 'hostId', 'hostName', 'date', 'address'];
+      return [
+        'status', 'hostId', 'hostName', 'date', 'address', 'votingDeadline'
+      ];
+    }
+
+    // Eine Friständerung darf keine weiteren Terminfelder mitschreiben.
+    function validVotingDeadlineChange(before, after) {
+      let affected = after.diff(before).affectedKeys();
+      return !affected.hasAny(['votingDeadline'])
+        || (request.auth.uid == before.hostId
+          && affected.hasOnly(['votingDeadline'])
+          && (!after.keys().hasAny(['votingDeadline'])
+            || after.votingDeadline == null
+            || after.votingDeadline is timestamp)
+          && ((after.keys().hasAny(['votingDeadline'])
+                && after.votingDeadline != null)
+            || (before.status == 'planned'
+              && after.status == 'planned')));
     }
 
     // Lebenszyklus planned → active → completed oder planned → cancelled.
@@ -175,7 +192,9 @@ service cloud.firestore {
 
       // Gastgeber: alles, aber nur gültige Statuswechsel.
       // Andere Mitglieder: nur Felder, die nicht dem Gastgeber vorbehalten sind.
-      allow update: if signedIn() && (
+      allow update: if signedIn()
+        && validVotingDeadlineChange(resource.data, request.resource.data)
+        && (
         (request.auth.uid == resource.data.hostId
           && validStatusChange(resource.data.status,
                                request.resource.data.status))

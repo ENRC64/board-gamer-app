@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/event_model.dart';
 import '../../auth/data/auth_repository.dart';
 import '../data/event_failure.dart';
+import '../data/event_providers.dart';
 import '../data/event_repository.dart';
 
 /// Führt die Aktionen rund um den Termin aus (anlegen, verschieben,
@@ -34,6 +35,14 @@ class EventController extends AsyncNotifier<void> {
   Future<bool> cancel(String eventId) =>
       _run(() => _repo.cancelEvent(eventId: eventId, currentUserId: _uid));
 
+  Future<bool> updateVotingDeadline(String eventId, DateTime? deadline) => _run(
+    () => _repo.updateVotingDeadline(
+      eventId: eventId,
+      deadline: deadline,
+      currentUserId: _uid,
+    ),
+  );
+
   Future<bool> _status(String eventId, EventStatus next) => _run(
     () => _repo.updateStatus(eventId: eventId, next: next, currentUserId: _uid),
   );
@@ -45,7 +54,3 @@ class EventController extends AsyncNotifier<void> {
     return !result.hasError;
   }
 }
-
-final eventControllerProvider = AsyncNotifierProvider<EventController, void>(
-  EventController.new,
-);

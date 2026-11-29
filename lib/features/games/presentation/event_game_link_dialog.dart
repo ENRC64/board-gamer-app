@@ -10,7 +10,7 @@ import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_indicator.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../event/data/event_failure.dart';
-import '../../event/data/event_repository.dart';
+import '../../event/data/event_providers.dart';
 import '../../profile/data/user_repository.dart';
 import '../data/event_game_link_providers.dart';
 import 'event_game_link_controller_provider.dart';

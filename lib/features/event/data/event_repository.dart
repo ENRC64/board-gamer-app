@@ -1,11 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/event_model.dart';
 import '../../../core/models/user_model.dart';
-import '../../../core/providers/firebase_providers.dart';
 import '../../food/domain/food_reminder.dart';
-import '../../profile/data/user_repository.dart';
 import '../domain/host_rotation.dart';
 import 'event_failure.dart';
 
@@ -173,6 +170,18 @@ class EventRepository {
     await _events.doc(eventId).update({'status': EventStatus.cancelled.name});
   }
 
+  /// Setzt oder löscht die Frist der Spieleabstimmung (nur Gastgeber).
+  Future<void> updateVotingDeadline({
+    required String eventId,
+    required DateTime? deadline,
+    required String currentUserId,
+  }) async {
+    final event = await _load(eventId);
+    _requireHost(event, currentUserId);
+    if (deadline == null) _requirePlanned(event);
+    await _events.doc(eventId).update({'votingDeadline': deadline});
+  }
+
   Future<EventModel> _load(String eventId) async {
     final snap = await _events.doc(eventId).get();
     final data = snap.data();
@@ -194,32 +203,3 @@ class EventRepository {
     }
   }
 }
-
-final eventRepositoryProvider = Provider<EventRepository>(
-  (ref) => EventRepository(ref.watch(firestoreProvider)),
-);
-
-/// Der nächste Termin, live.
-final nextEventProvider = StreamProvider<EventModel?>(
-  (ref) => ref.watch(eventRepositoryProvider).watchNextEvent(),
-);
-
-/// Abgeschlossene Termine, live.
-final pastEventsProvider = StreamProvider<List<EventModel>>(
-  (ref) => ref.watch(eventRepositoryProvider).watchPastEvents(),
-);
-
-/// Geplante Termine, live, nach Datum sortiert.
-final plannedEventsProvider = StreamProvider<List<EventModel>>(
-  (ref) => ref.watch(eventRepositoryProvider).watchPlannedEvents(),
-);
-
-/// Wer laut Rotation den nächsten Termin ausrichtet (A-05).
-final nextHostProvider = Provider<AsyncValue<UserModel?>>((ref) {
-  final users = ref.watch(allUsersProvider);
-  final past = ref.watch(pastEventsProvider);
-  if (users.hasError) return AsyncError(users.error!, users.stackTrace!);
-  if (past.hasError) return AsyncError(past.error!, past.stackTrace!);
-  if (!users.hasValue || !past.hasValue) return const AsyncLoading();
-  return AsyncData(calculateNextHost(users.value!, past.value!));
-});
