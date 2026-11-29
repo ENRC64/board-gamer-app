@@ -95,7 +95,15 @@ class _VotingHostSection extends ConsumerWidget {
     final eventLinks = ref.watch(eventLinksProvider(event.id));
     final isOpen = event.isVotingOpenAt(now);
 
+    final border = Border(
+      top: BorderSide(color: Theme.of(context).dividerColor),
+      bottom: BorderSide(color: Theme.of(context).dividerColor),
+    );
+
+
     return ExpansionTile(
+      shape: border,
+      collapsedShape: border,
       key: const Key('votingHostPanel'),
       title: Text('Voting (${isOpen ? 'offen' : 'geschlossen'})'),
       childrenPadding: const EdgeInsets.all(AppSpacing.md),
@@ -120,17 +128,17 @@ class _VotingHostSection extends ConsumerWidget {
                 },
           icon: const Icon(Icons.edit_calendar_outlined),
           label: const Text('Abstimmungsende festlegen'),
-        ),
-        TextButton.icon(
+        ), const SizedBox(height: AppSpacing.sm),
+        OutlinedButton.icon(
           key: const Key('closeVotingButton'),
           onPressed: busy
               ? null
               : () => controller.updateVotingDeadline(event.id, now),
           icon: const Icon(Icons.lock_outline),
           label: const Text('Voting jetzt schließen'),
-        ),
+        ), const SizedBox(height: AppSpacing.sm),
         if (event.status == EventStatus.planned && event.votingDeadline != null)
-          TextButton.icon(
+          OutlinedButton.icon(
             key: const Key('clearVotingDeadlineButton'),
             onPressed: busy
                 ? null
