@@ -12,7 +12,7 @@ import '../../auth/data/auth_repository.dart';
 import '../../event/data/event_failure.dart';
 import '../../profile/data/user_repository.dart';
 import '../domain/game_suggestion_rules.dart';
-import '../data/event_game_link_repository.dart';
+import '../data/event_game_link_providers.dart';
 import 'game_suggestion_dialog.dart';
 import 'event_game_link_dialog.dart';
 

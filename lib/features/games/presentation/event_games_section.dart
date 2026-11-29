@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_indicator.dart';
-import '../data/event_game_link_repository.dart';
+import '../data/event_game_link_providers.dart';
 import '../data/game_suggestion_providers.dart';
 import '../domain/game_suggestion_rules.dart';
 

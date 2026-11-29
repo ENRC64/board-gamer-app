@@ -21,9 +21,7 @@ class GameSuggestionRepository {
         .get();
     final rawCount = snapshot.data()?['assignedEventCount'];
     if (rawCount != null && (rawCount is! int || rawCount < 0)) {
-      throw const EventFailure(
-        'Der Zuordnungszähler ist ungültig. Bitte Support kontaktieren.',
-      );
+      throw const EventFailure('Der Zuordnungszähler ist ungültig.');
     }
     return (rawCount as int? ?? 0) > 0;
   }

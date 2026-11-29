@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/data/auth_repository.dart';
 import '../../event/data/event_failure.dart';
-import '../data/event_game_link_repository.dart';
+import '../data/event_game_link_providers.dart';
 
 /// Schreibaktionen für Zuordnungen Spiel ↔ Termin (zuordnen, entfernen) für
 /// den angemeldeten User; der Zustand dient der UI als Lade-/Fehleranzeige.
@@ -36,8 +36,3 @@ class EventGameLinkController extends AsyncNotifier<void> {
         .unlink(eventId: eventId, suggestionId: suggestionId, userId: uid),
   );
 }
-
-final eventGameLinkControllerProvider =
-    AsyncNotifierProvider<EventGameLinkController, void>(
-      EventGameLinkController.new,
-    );

@@ -1,10 +1,8 @@
 import 'package:board_gamer_app/core/models/event_game_link_model.dart';
 import 'package:board_gamer_app/core/models/event_model.dart';
 import 'package:board_gamer_app/core/models/game_suggestion_usage.dart';
-import 'package:board_gamer_app/core/providers/firebase_providers.dart';
 import 'package:board_gamer_app/features/event/data/event_failure.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Firestore-Zugriff auf Terminzuordnungen und den Usage-Zähler.
 /// Zuordnung und Zähler werden gemeinsam in einer Transaktion aktualisiert.
@@ -141,9 +139,7 @@ class EventGameLinkRepository {
         }
         final count = _usageCount(usageSnapshot.data());
         if (count < 1) {
-          throw const EventFailure(
-            'Der Zuordnungszähler ist ungültig. Bitte Support kontaktieren.',
-          );
+          throw const EventFailure('Der Zuordnungszähler ist ungültig.');
         }
 
         transaction.delete(linkRef);
@@ -164,9 +160,7 @@ class EventGameLinkRepository {
   static int _usageCount(Map<String, dynamic>? data) {
     final rawCount = data?['assignedEventCount'];
     if (rawCount != null && (rawCount is! int || rawCount < 0)) {
-      throw const EventFailure(
-        'Der Zuordnungszähler ist ungültig. Bitte Support kontaktieren.',
-      );
+      throw const EventFailure('Der Zuordnungszähler ist ungültig.');
     }
     return rawCount as int? ?? 0;
   }
@@ -183,29 +177,3 @@ class EventGameLinkRepository {
     }
   }
 }
-
-final eventGameLinkRepositoryProvider = Provider<EventGameLinkRepository>(
-  (ref) => EventGameLinkRepository(ref.watch(firestoreProvider)),
-);
-
-/// Zuordnungen eines Termins, live.
-final eventLinksProvider =
-    StreamProvider.family<List<EventGameLinkModel>, String>(
-      (ref, eventId) =>
-          ref.watch(eventGameLinkRepositoryProvider).watchForEvent(eventId),
-    );
-
-/// Zuordnungen eines Spiels, live.
-final suggestionLinksProvider =
-    StreamProvider.family<List<EventGameLinkModel>, String>(
-      (ref, suggestionId) => ref
-          .watch(eventGameLinkRepositoryProvider)
-          .watchForSuggestion(suggestionId),
-    );
-
-/// Usage-Zähler eines globalen Vorschlags, live.
-final gameSuggestionUsageProvider =
-    StreamProvider.family<GameSuggestionUsage, String>(
-      (ref, suggestionId) =>
-          ref.watch(eventGameLinkRepositoryProvider).watchUsage(suggestionId),
-    );

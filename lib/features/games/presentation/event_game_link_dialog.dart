@@ -12,8 +12,8 @@ import '../../auth/data/auth_repository.dart';
 import '../../event/data/event_failure.dart';
 import '../../event/data/event_repository.dart';
 import '../../profile/data/user_repository.dart';
-import '../data/event_game_link_repository.dart';
-import 'event_game_link_controller.dart';
+import '../data/event_game_link_providers.dart';
+import 'event_game_link_controller_provider.dart';
 
 /// Öffnet den Dialog zum Zuordnen eines Spiels zu geplanten Terminen.
 Future<void> showEventGameLinkDialog(
@@ -50,7 +50,7 @@ class EventGameLinkDialog extends ConsumerWidget {
         content: Text(
           error is EventFailure
               ? error.message
-              : 'Die Zuordnung konnte nicht gespeichert werden.',
+              : 'Der Vorschlag konnte nicht gespeichert werden.',
         ),
       ),
     );
@@ -90,7 +90,7 @@ class EventGameLinkDialog extends ConsumerWidget {
         title: 'Keine geplanten Termine',
         message:
             'Sobald ein Termin geplant ist, kannst du das Spiel '
-            'zuordnen.',
+            'vorschlagen.',
       );
     } else {
       final names = <String, String>{
@@ -149,10 +149,10 @@ class EventGameLinkDialog extends ConsumerWidget {
     String? subtitle;
     if (foreign) {
       subtitle =
-          'Zugeordnet von ${names[linkedBy] ?? 'einem anderen User'} – '
-          'nur dieser User kann die Zuordnung entfernen.';
+          'Bereits von ${names[linkedBy] ?? 'einem anderen User'} vorgeschlagen – '
+          'nur dieser User kann den Vorschlag entfernen.';
     } else if (assigned) {
-      subtitle = 'Von dir zugeordnet';
+      subtitle = 'Von dir vorgeschlagen';
     }
     return CheckboxListTile(
       key: Key('linkEvent-$eventId'),

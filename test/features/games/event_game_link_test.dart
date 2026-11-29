@@ -294,7 +294,7 @@ void main() {
       );
       expect(foreign.value, isTrue);
       expect(foreign.onChanged, isNull);
-      expect(find.textContaining('Zugeordnet von ANNA'), findsOneWidget);
+      expect(find.textContaining('von ANNA vorgeschlagen'), findsOneWidget);
 
       await tester.tap(find.byKey(Key('linkEvent-$earlier')));
       await tester.pumpAndSettle();

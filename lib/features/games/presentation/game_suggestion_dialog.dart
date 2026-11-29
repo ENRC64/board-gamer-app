@@ -1,11 +1,11 @@
-﻿import 'package:board_gamer_app/features/games/presentation/game_suggestion_controller_provider.dart';
+import 'package:board_gamer_app/features/games/presentation/game_suggestion_controller_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/game_suggestion_model.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../event/data/event_failure.dart';
-import '../data/event_game_link_repository.dart';
+import '../data/event_game_link_providers.dart';
 import '../domain/game_suggestion_rules.dart';
 
 /// Ã–ffnet das Formular zum Anlegen oder Bearbeiten. Es schlieÃŸt sich nur nach
