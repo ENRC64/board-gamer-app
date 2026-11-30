@@ -19,6 +19,10 @@ abstract final class AppDate {
   static String short(DateTime d) =>
       DateFormat('dd.MM.y, HH:mm', _locale).format(d);
 
+  /// z. B. „04.12.2026 19:00“
+  static String dateTime(DateTime d) =>
+      DateFormat('dd.MM.yyyy HH:mm', _locale).format(d);
+
   /// Countdown bis [target] als Text, z. B. „in 3 Tagen und 4 Stunden“.
   static String countdown(DateTime target, DateTime now) {
     final diff = target.difference(now);

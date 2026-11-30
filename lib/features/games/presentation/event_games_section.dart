@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/models/event_model.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_indicator.dart';
+import '../../event/domain/event_utils.dart';
 import '../data/event_game_link_providers.dart';
 import '../data/game_suggestion_providers.dart';
 import '../domain/game_suggestion_rules.dart';
@@ -11,13 +13,14 @@ import '../domain/game_suggestion_rules.dart';
 /// Abschnitt im Termin-Bildschirm: die diesem Termin zugeordneten Spiele
 /// (Titel, Spielerzahl, Beschreibung) mit Lade-, Fehler- und Leerzustand.
 class EventGamesSection extends ConsumerWidget {
-  const EventGamesSection({super.key, required this.eventId});
+  const EventGamesSection({super.key, required this.event, required this.now});
 
-  final String eventId;
+  final EventModel event;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final links = ref.watch(eventLinksProvider(eventId));
+    final links = ref.watch(eventLinksProvider(event.id));
     final suggestions = ref.watch(gameSuggestionsProvider);
     final theme = Theme.of(context);
 
@@ -26,7 +29,7 @@ class EventGamesSection extends ConsumerWidget {
       body = ErrorView(
         message: 'Die Spiele dieses Termins konnten nicht geladen werden.',
         onRetry: () {
-          ref.invalidate(eventLinksProvider(eventId));
+          ref.invalidate(eventLinksProvider(event.id));
           ref.invalidate(gameSuggestionsProvider);
         },
       );
@@ -72,6 +75,14 @@ class EventGamesSection extends ConsumerWidget {
       children: [
         Text('Vorgeschlagene Spiele', style: theme.textTheme.titleMedium),
         const SizedBox(height: AppSpacing.sm),
+        Text(
+          votingTitle(event, now),
+          key: const Key('eventGamesVotingStatus'),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
         body,
       ],
     );

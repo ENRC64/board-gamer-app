@@ -15,6 +15,7 @@ import '../../auth/data/auth_repository.dart';
 import '../../games/data/event_game_link_providers.dart';
 import '../../games/presentation/event_games_section.dart';
 import '../../status/presentation/status_section.dart';
+import '../domain/event_utils.dart';
 import '../data/event_providers.dart';
 import 'event_card.dart';
 import 'event_controller_provider.dart';
@@ -73,7 +74,7 @@ class _EventView extends ConsumerWidget {
           _VotingHostSection(event: event, now: now),
         ],
         const SizedBox(height: AppSpacing.lg),
-        EventGamesSection(eventId: event.id),
+        EventGamesSection(event: event, now: now),
         const SizedBox(height: AppSpacing.lg),
         StatusSection(event: event),
       ],
@@ -93,7 +94,8 @@ class _VotingHostSection extends ConsumerWidget {
     final controller = ref.read(eventControllerProvider.notifier);
     final busy = ref.watch(eventControllerProvider).isLoading;
     final eventLinks = ref.watch(eventLinksProvider(event.id));
-    final isOpen = event.isVotingOpenAt(now);
+    final isOpen = isVotingOpen(event, now);
+    final title = votingTitle(event, now);
 
     final border = Border(
       top: BorderSide(color: Theme.of(context).dividerColor),
@@ -104,7 +106,7 @@ class _VotingHostSection extends ConsumerWidget {
       shape: border,
       collapsedShape: border,
       key: const Key('votingHostPanel'),
-      title: Text('Voting (${isOpen ? 'offen' : 'geschlossen'})'),
+      title: Text(title, key: const Key('votingTitle')),
       childrenPadding: const EdgeInsets.all(AppSpacing.md),
       children: [
         if (eventLinks.asData?.value.isEmpty == true)
