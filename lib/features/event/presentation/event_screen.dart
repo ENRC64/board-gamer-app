@@ -100,7 +100,6 @@ class _VotingHostSection extends ConsumerWidget {
       bottom: BorderSide(color: Theme.of(context).dividerColor),
     );
 
-
     return ExpansionTile(
       shape: border,
       collapsedShape: border,
@@ -128,16 +127,21 @@ class _VotingHostSection extends ConsumerWidget {
                 },
           icon: const Icon(Icons.edit_calendar_outlined),
           label: const Text('Abstimmungsende festlegen'),
-        ), const SizedBox(height: AppSpacing.sm),
-        OutlinedButton.icon(
-          key: const Key('closeVotingButton'),
-          onPressed: busy
-              ? null
-              : () => controller.updateVotingDeadline(event.id, now),
-          icon: const Icon(Icons.lock_outline),
-          label: const Text('Voting jetzt schließen'),
-        ), const SizedBox(height: AppSpacing.sm),
-        if (event.status == EventStatus.planned && event.votingDeadline != null)
+        ),
+        if (isOpen && event.status == EventStatus.planned) ...[
+          const SizedBox(height: AppSpacing.sm),
+          OutlinedButton.icon(
+            key: const Key('closeVotingButton'),
+            onPressed: busy
+                ? null
+                : () => controller.updateVotingDeadline(event.id, now),
+            icon: const Icon(Icons.lock_outline),
+            label: const Text('Voting jetzt schließen'),
+          ),
+        ],
+        if (event.status == EventStatus.planned &&
+            event.votingDeadline != null) ...[
+          const SizedBox(height: AppSpacing.sm),
           OutlinedButton.icon(
             key: const Key('clearVotingDeadlineButton'),
             onPressed: busy
@@ -146,6 +150,7 @@ class _VotingHostSection extends ConsumerWidget {
             icon: const Icon(Icons.lock_open_outlined),
             label: const Text('Voting-Frist aufheben'),
           ),
+        ],
       ],
     );
   }

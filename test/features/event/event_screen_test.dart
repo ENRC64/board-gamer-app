@@ -135,6 +135,11 @@ void main() {
       final updated = await db.collection('events').doc(id).get();
       expect(updated.data()!['votingDeadline'], Timestamp.fromDate(testNow));
       expect(find.text('Voting (geschlossen)'), findsOneWidget);
+      expect(find.byKey(const Key('closeVotingButton')), findsNothing);
+      expect(
+        find.byKey(const Key('clearVotingDeadlineButton')),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const Key('clearVotingDeadlineButton')));
       await tester.pumpAndSettle();
@@ -161,6 +166,7 @@ void main() {
           find.byKey(const Key('clearVotingDeadlineButton')),
           findsNothing,
         );
+        expect(find.byKey(const Key('closeVotingButton')), findsNothing);
       },
     );
 
