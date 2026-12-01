@@ -249,17 +249,52 @@ service cloud.firestore {
                == 'remove';
       }
 
+      // Spielstimmen: Dokument-ID `{uid}_{suggestionId}`, nur eigene Stimmen,
+      // nur für zugeordnete Spiele, nur solange der Termin `planned` ist und
+      // die Frist (falls gesetzt) laut Serverzeit noch nicht erreicht ist.
+      // Zurücknehmen = Löschen; Ändern bestehender Stimmen ist nicht erlaubt.
+      match /gameVotes/{voteId} {
+        function votingOpenNow() {
+          let event = get(/databases/$(database)/documents/events/$(eventId))
+            .data;
+          return event.status == 'planned'
+            && (event.get('votingDeadline', null) == null
+                || request.time < event.votingDeadline);
+        }
+
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(
+               ['suggestionId', 'userId', 'approve', 'createdAt'])
+          && request.resource.data.keys().hasAll(
+               ['suggestionId', 'userId', 'approve', 'createdAt'])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.approve is bool
+          && request.resource.data.createdAt == request.time
+          && voteId == request.auth.uid + '_'
+               + request.resource.data.suggestionId
+          && exists(eventSuggestionPath(
+               eventId, request.resource.data.suggestionId))
+          && votingOpenNow();
+        allow update: if false;
+        allow delete: if signedIn()
+          && resource.data.userId == request.auth.uid
+          && votingOpenNow();
+      }
+
       // Unterkollektionen (Votes, Reviews, Statusmeldungen, Vorschläge,
       // Bestellungen): Schreiben nur mit eigener Nutzer-ID. Diese Regel ist
       // wegen additiver Matches explizit von der Spielzuordnung ausgenommen.
       match /{subcollection}/{docId} {
         allow read: if signedIn();
         allow create: if subcollection != 'assignedGameSuggestions'
+          && subcollection != 'gameVotes'
           && signedIn() && (
           docId == request.auth.uid
           || request.resource.data.userId == request.auth.uid
         );
         allow update, delete: if subcollection != 'assignedGameSuggestions'
+          && subcollection != 'gameVotes'
           && signedIn() && (
           docId == request.auth.uid
           || resource.data.userId == request.auth.uid
