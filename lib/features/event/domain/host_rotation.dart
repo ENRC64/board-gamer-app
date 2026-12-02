@@ -1,69 +1,115 @@
 import '../../../core/models/event_model.dart';
 import '../../../core/models/user_model.dart';
 
-/// Bestimmt den Gastgeber des nächsten Termins nach Annahme A-05.
+/// (Enrico) wer richtet den nächsten spieleabend aus?
+/// - die gruppe trifft sich reihum bei einem mitglied zu hause
+/// - diese datei legt fest, wer als nächstes dran ist
+///   -> die last ist fair verteilt, niemand muss darüber verhandeln
+/// - reine funktion: bekommt mitglieder und vergangene termine, rechnet nur,
+///   liest und schreibt nichts in firestore
+///   -> in tests ohne datenbank prüfbar, jedes gerät kommt zum selben ergebnis
+/// - genutzt beim anlegen eines termins (`event_repository.dart`) und für
+///   die anzeige „als nächstes lädt … ein“
 ///
-/// Regeln in dieser Reihenfolge:
-/// 1. Der Gastgeber des letzten abgeschlossenen Termins ist ausgeschlossen,
-///    solange die Gruppe mehr als ein Mitglied hat.
-/// 2. Vorrang hat, wer am seltensten Gastgeber war (nur abgeschlossene Termine).
-/// 3. Bei Gleichstand: wessen letzter Einsatz am längsten zurückliegt;
-///    „noch nie“ gilt als am längsten her.
-/// 4. Bei Gleichstand: wer sich früher registriert hat (`createdAt`).
-/// 5. Zuletzt die UID, damit das Ergebnis immer eindeutig ist.
+/// regeln, in dieser reihenfolge:
+/// 1. wer zuletzt gastgeber war, ist raus (außer er ist allein in der gruppe)
+///    -> niemand muss zweimal hintereinander einladen
+/// 2. wer am seltensten gastgeber war, ist zuerst dran
+///    -> auf dauer lädt jede person ungefähr gleich oft ein
+/// 3. gleichstand: wessen letzter einsatz am längsten her ist;
+///    „noch nie“ zählt als am längsten her
+///    -> neue mitglieder kommen schnell an die reihe
+/// 4. gleichstand: wer sich früher registriert hat
+///    -> wer länger dabei ist, kommt zuerst
+/// 5. zuletzt die uid
+///    -> das ergebnis ist immer eindeutig, auch bei völligem gleichstand
 ///
-/// Gibt `null` zurück, wenn es keine Mitglieder gibt.
+/// gibt `null` zurück, wenn es noch keine mitglieder gibt.
 UserModel? calculateNextHost(
-  List<UserModel> users,
+  List<UserModel> members,
   List<EventModel> pastEvents,
 ) {
-  if (users.isEmpty) return null;
+  if (members.isEmpty) return null;
 
-  final completed =
-      pastEvents.where((e) => e.status == EventStatus.completed).toList()
+  // nur abgeschlossene abende zählen als einsatz
+  // - ein laufender oder abgesagter termin war (noch) kein echter abend
+  // - sortiert von alt nach neu, damit `.last` der letzte abend ist ->
+  final completedEvents =
+      pastEvents
+          .where((event) => event.status == EventStatus.completed)
+          .toList()
         ..sort((a, b) => a.date.compareTo(b.date));
 
-  // Wie oft war jemand Gastgeber, und wann zuletzt?
-  final hostCount = <String, int>{};
-  final lastHosted = <String, DateTime>{};
-  for (final event in completed) {
-    hostCount[event.hostId] = (hostCount[event.hostId] ?? 0) + 1;
-    lastHosted[event.hostId] = event.date;
+  // liste je mitglied (schlüssel = uid): wie oft gastgeber, wann zuletzt
+  // - die termine laufen von alt nach neu durch, also überschreibt ein
+  //   späterer termin das datum eines früheren -> am ende steht der letzte
+  final timesHosted = <String, int>{};
+  final lastHostedOn = <String, DateTime>{};
+  for (final event in completedEvents) {
+    final countSoFar = timesHosted[event.hostId] ?? 0;
+    timesHosted[event.hostId] = countSoFar + 1;
+    lastHostedOn[event.hostId] = event.date;
   }
 
-  var candidates = users;
-  if (users.length > 1 && completed.isNotEmpty) {
-    final lastHostId = completed.last.hostId;
-    candidates = users.where((u) => u.uid != lastHostId).toList();
-  }
+  final candidates = _withoutLastHost(members, completedEvents);
 
-  final sorted = [...candidates]
+  // kandidaten nach den regeln 2–5 sortieren, der erste ist der gastgeber
+  //
+  // so funktioniert die vergleichsfunktion von `sort`:
+  // - ergebnis negativ -> a kommt vor b
+  // - ergebnis positiv -> b kommt vor a
+  // - ergebnis 0 -> gleichstand, die nächste regel entscheidet
+  final ranked = [...candidates]
     ..sort((a, b) {
-      // Regel 2: wenigste Einsätze zuerst
-      final byCount = (hostCount[a.uid] ?? 0).compareTo(hostCount[b.uid] ?? 0);
-      if (byCount != 0) return byCount;
+      // regel 2: weniger einsätze zuerst
+      final byTimesHosted = (timesHosted[a.uid] ?? 0).compareTo(
+        timesHosted[b.uid] ?? 0,
+      );
+      if (byTimesHosted != 0) return byTimesHosted;
 
-      // Regel 3: am längsten her zuerst, „nie“ vor allen anderen
-      final lastA = lastHosted[a.uid];
-      final lastB = lastHosted[b.uid];
-      if (lastA != lastB) {
-        if (lastA == null) return -1;
-        if (lastB == null) return 1;
-        return lastA.compareTo(lastB);
-      }
+      // regel 3: länger her zuerst, „noch nie“ (kein datum) ganz vorne
+      final byLastHosted = _compareDates(
+        lastHostedOn[a.uid],
+        lastHostedOn[b.uid],
+        missingFirst: true,
+      );
+      if (byLastHosted != 0) return byLastHosted;
 
-      // Regel 4: frühere Registrierung zuerst, fehlendes Datum zuletzt
-      final createdA = a.createdAt;
-      final createdB = b.createdAt;
-      if (createdA != createdB) {
-        if (createdA == null) return 1;
-        if (createdB == null) return -1;
-        return createdA.compareTo(createdB);
-      }
+      // regel 4: früher registriert zuerst
+      // - ohne registrierungsdatum ganz hinten (nur bei alten datensätzen)
+      final byRegistration = _compareDates(
+        a.createdAt,
+        b.createdAt,
+        missingFirst: false,
+      );
+      if (byRegistration != 0) return byRegistration;
 
-      // Regel 5: eindeutige Reihenfolge
+      // regel 5: uid alphabetisch, damit es nie einen gleichstand gibt
       return a.uid.compareTo(b.uid);
     });
 
-  return sorted.first;
+  return ranked.first;
+}
+
+/// regel 1: wer zuletzt gastgeber war, fällt raus.
+/// - nur wenn mindestens zwei mitglieder da sind, sonst bliebe niemand übrig
+/// - [completedEvents] muss von alt nach neu sortiert sein
+List<UserModel> _withoutLastHost(
+  List<UserModel> members,
+  List<EventModel> completedEvents,
+) {
+  if (members.length < 2 || completedEvents.isEmpty) return members;
+  final lastHostId = completedEvents.last.hostId;
+  return members.where((member) => member.uid != lastHostId).toList();
+}
+
+/// vergleicht zwei daten, von denen eines oder beide fehlen (`null`) können.
+/// - früheres datum zuerst
+/// - [missingFirst] legt fest, ob ein fehlendes datum ganz vorne
+///   (`true`) oder ganz hinten (`false`) landet
+int _compareDates(DateTime? a, DateTime? b, {required bool missingFirst}) {
+  if (a == null && b == null) return 0;
+  if (a == null) return missingFirst ? -1 : 1;
+  if (b == null) return missingFirst ? 1 : -1;
+  return a.compareTo(b);
 }
