@@ -9,12 +9,24 @@ import '../../profile/data/user_repository.dart';
 import '../domain/host_rotation.dart';
 import 'event_failure.dart';
 
-/// Lesen und Ändern der Spieltermine unter `/events`.
+/// (Enrico) alles rund um die spieltermine: lesen, anlegen, ändern, absagen.
+/// - ein termin = ein spieleabend bei einem mitglied zu hause
+/// - es gibt immer höchstens einen kommenden termin, die gruppe trifft sich
+///   reihum, und nur der gastgeber darf seinen termin ändern
 ///
-/// Alle Geschäftsregeln (A-04 bis A-06) werden hier vor dem Schreiben
-/// geprüft; die Security Rules prüfen die wichtigsten noch einmal auf dem
-/// Server.
+/// technisch:
+/// - repository = die einzige stelle, die mit firestore über termine spricht
+///   -> screens kennen firestore nicht, sie rufen nur diese methoden auf
+///   -> in tests lässt sich firestore durch eine attrappe ersetzen
+/// - termine liegen in firestore unter `/events/{id}`
+/// - alle regeln werden hier vor dem schreiben geprüft
+///   -> verstößt etwas dagegen, kommt eine [EventFailure] mit einem text,
+///      den die app direkt anzeigen kann
+/// - die wichtigsten regeln prüfen die security rules auf dem server noch
+///   einmal -> eine manipulierte app kann sie nicht umgehen
 class EventRepository {
+  /// [clock] liefert „jetzt“; tests übergeben eine feste uhrzeit, damit
+  /// prüfungen wie „liegt in der zukunft“ immer gleich ausgehen.
   EventRepository(this._firestore, {DateTime Function()? clock})
     : _now = clock ?? DateTime.now;
 
@@ -24,70 +36,77 @@ class EventRepository {
   CollectionReference<Map<String, dynamic>> get _events =>
       _firestore.collection('events');
 
-  static const _upcomingStatus = ['planned', 'active'];
+  /// status, die als „kommender termin“ zählen: geplant oder läuft gerade.
+  static final _upcomingStatusNames = [
+    EventStatus.planned.name,
+    EventStatus.active.name,
+  ];
 
-  /// Der nächste (geplante oder laufende) Termin; `null`, wenn es keinen gibt.
-  ///
-  /// Sortiert wird in der App statt in Firestore, weil eine Abfrage mit
-  /// `whereIn` und `orderBy` auf verschiedenen Feldern einen zusammen-
-  /// gesetzten Index bräuchte. Nach A-04 gibt es ohnehin höchstens einen.
+  // ---------------------------------------------------------------------------
+  // lesen
+  // ---------------------------------------------------------------------------
+
+  /// der nächste termin (geplant oder läuft gerade), live.
+  /// - `null`, wenn es keinen gibt
+  /// - live = ein stream: ändert jemand den termin, kommt sofort der neue
+  ///   stand, und die startseite zeichnet sich neu
+  /// - sortiert wird in der app statt in firestore
+  ///   -> filter auf `status` + sortierung nach `date` bräuchte in firestore
+  ///      einen extra angelegten index
+  ///   -> es gibt sowieso höchstens einen kommenden termin, die liste ist
+  ///      also winzig
   Stream<EventModel?> watchNextEvent() {
-    return _events.where('status', whereIn: _upcomingStatus).snapshots().map((
-      query,
-    ) {
-      final events =
-          query.docs.map((d) => EventModel.fromMap(d.id, d.data())).toList()
+    return _events
+        .where('status', whereIn: _upcomingStatusNames)
+        .snapshots()
+        .map((snapshot) {
+          final upcoming = _toEvents(snapshot)
             ..sort((a, b) => a.date.compareTo(b.date));
-      return events.isEmpty ? null : events.first;
-    });
+          return upcoming.isEmpty ? null : upcoming.first;
+        });
   }
 
-  /// Alle abgeschlossenen Termine, neueste zuerst (Historie, Rotation).
+  /// alle abgeschlossenen termine, neueste zuerst, live.
+  /// - gebraucht für die gastgeber-reihenfolge und den verlauf
   Stream<List<EventModel>> watchPastEvents() {
     return _events
         .where('status', isEqualTo: EventStatus.completed.name)
         .snapshots()
         .map(
-          (query) =>
-              query.docs.map((d) => EventModel.fromMap(d.id, d.data())).toList()
-                ..sort((a, b) => b.date.compareTo(a.date)),
+          (snapshot) =>
+              _toEvents(snapshot)..sort((a, b) => b.date.compareTo(a.date)),
         );
   }
 
-  /// Legt den nächsten Termin an (US-01, US-02).
+  // ---------------------------------------------------------------------------
+  // ändern
+  // ---------------------------------------------------------------------------
+
+  /// legt den nächsten termin an.
   ///
-  /// Prüft: Datum liegt in der Zukunft; es gibt noch keinen kommenden Termin
-  /// (A-04); der aktuelle Nutzer ist laut Rotation der nächste Gastgeber
-  /// (A-05); der Gastgeber hat eine Adresse (A-02). Die Adresse wird in den
-  /// Termin kopiert (A-03).
+  /// prüft vorher, in dieser reihenfolge:
+  /// - datum liegt in der zukunft
+  /// - es gibt noch keinen kommenden termin
+  ///   -> die gruppe trifft sich immer nur zu einem abend
+  /// - der angemeldete nutzer ist laut reihenfolge der nächste gastgeber
+  ///   -> nicht jeder kann einfach einen termin bei sich ansetzen
+  /// - der gastgeber hat eine adresse im profil
+  ///   -> sonst weiß niemand, wohin
+  ///
+  /// die adresse wird in den termin kopiert, nicht nur verlinkt
+  /// -> zieht der gastgeber später um, stimmt der alte termin trotzdem noch
   Future<EventModel> createNextEvent({
     required String currentUserId,
     required DateTime date,
   }) async {
-    if (!date.isAfter(_now())) {
-      throw const EventFailure('Der Termin muss in der Zukunft liegen.');
-    }
+    final now = _now();
+    _requireFuture(date, now);
+    await _requireNoUpcomingEvent();
 
-    final upcoming = await _events
-        .where('status', whereIn: _upcomingStatus)
-        .limit(1)
-        .get();
-    if (upcoming.docs.isNotEmpty) {
-      throw const EventFailure('Es gibt bereits einen kommenden Termin.');
-    }
-
-    final usersSnap = await _firestore.collection('users').get();
-    final users = usersSnap.docs
-        .map((d) => UserModel.fromMap(d.id, d.data()))
-        .toList();
-    final pastSnap = await _events
-        .where('status', isEqualTo: EventStatus.completed.name)
-        .get();
-    final past = pastSnap.docs
-        .map((d) => EventModel.fromMap(d.id, d.data()))
-        .toList();
-
-    final host = calculateNextHost(users, past);
+    final host = calculateNextHost(
+      await _loadMembers(),
+      await _loadCompletedEvents(),
+    );
     if (host == null) {
       throw const EventFailure('Es sind noch keine Mitglieder registriert.');
     }
@@ -100,22 +119,26 @@ class EventRepository {
       );
     }
 
-    final doc = _events.doc();
+    // `doc()` ohne id erzeugt ein neues dokument mit zufälliger id
+    final newDoc = _events.doc();
     final event = EventModel(
-      id: doc.id,
+      id: newDoc.id,
       date: date,
       hostId: host.uid,
       hostName: host.displayName,
       address: host.address,
-      createdAt: _now(),
-      // Frist der Essensabstimmung, Standard 48 h vorher (A-13, T-61).
-      foodVotingDeadline: FoodReminderRules.defaultDeadline(date, _now()),
+      createdAt: now,
+      // frist der essensabstimmung, normalerweise 48 h vor dem termin
+      foodVotingDeadline: FoodReminderRules.defaultDeadline(date, now),
     );
-    await doc.set(event.toMap());
+    await newDoc.set(event.toMap());
     return event;
   }
 
-  /// Wechselt den Status (A-06): nur der Gastgeber, nur eine Stufe vorwärts.
+  /// schaltet den status eine stufe weiter: geplant -> läuft -> abgeschlossen.
+  /// - nur der gastgeber, er leitet den abend
+  /// - nur vorwärts: ein beendeter abend wird nicht wieder „laufend“
+  ///   -> sonst würden bewertungen und reihenfolge durcheinanderkommen
   Future<void> updateStatus({
     required String eventId,
     required EventStatus next,
@@ -129,7 +152,10 @@ class EventRepository {
     await _events.doc(eventId).update({'status': next.name});
   }
 
-  /// Verschiebt einen geplanten Termin (US-01, nur Gastgeber).
+  /// verschiebt einen geplanten termin.
+  /// - nur der gastgeber, nur solange der abend noch nicht begonnen hat
+  /// - die frist der essensabstimmung wandert mit (wieder 48 h vorher)
+  ///   -> sonst läge sie evtl. nach dem neuen termin
   Future<void> updateDate({
     required String eventId,
     required DateTime date,
@@ -138,19 +164,20 @@ class EventRepository {
     final event = await _load(eventId);
     _requireHost(event, currentUserId);
     _requirePlanned(event);
-    if (!date.isAfter(_now())) {
-      throw const EventFailure('Der Termin muss in der Zukunft liegen.');
-    }
-    // Die Essensfrist wandert mit dem Termin mit (wieder 48 h vorher).
+    final now = _now();
+    _requireFuture(date, now);
+
     await _events.doc(eventId).update({
       'date': Timestamp.fromDate(date),
       'foodVotingDeadline': Timestamp.fromDate(
-        FoodReminderRules.defaultDeadline(date, _now()),
+        FoodReminderRules.defaultDeadline(date, now),
       ),
     });
   }
 
-  /// Sagt einen geplanten Termin ab, indem er gelöscht wird (A-06).
+  /// sagt einen geplanten termin ab.
+  /// - absagen = löschen: ein abgesagter abend hat nichts mehr zu speichern
+  /// - nur der gastgeber, nur solange der abend noch nicht begonnen hat
   Future<void> deleteEvent({
     required String eventId,
     required String currentUserId,
@@ -161,13 +188,57 @@ class EventRepository {
     await _events.doc(eventId).delete();
   }
 
+  // ---------------------------------------------------------------------------
+  // hilfsfunktionen
+  // ---------------------------------------------------------------------------
+
+  /// wandelt die dokumente einer firestore-abfrage in [EventModel]s um.
+  List<EventModel> _toEvents(QuerySnapshot<Map<String, dynamic>> snapshot) {
+    return snapshot.docs
+        .map((doc) => EventModel.fromMap(doc.id, doc.data()))
+        .toList();
+  }
+
+  Future<List<UserModel>> _loadMembers() async {
+    final snapshot = await _firestore.collection('users').get();
+    return snapshot.docs
+        .map((doc) => UserModel.fromMap(doc.id, doc.data()))
+        .toList();
+  }
+
+  Future<List<EventModel>> _loadCompletedEvents() async {
+    final snapshot = await _events
+        .where('status', isEqualTo: EventStatus.completed.name)
+        .get();
+    return _toEvents(snapshot);
+  }
+
+  /// lädt einen termin einmalig (kein stream).
   Future<EventModel> _load(String eventId) async {
-    final snap = await _events.doc(eventId).get();
-    final data = snap.data();
+    final snapshot = await _events.doc(eventId).get();
+    final data = snapshot.data();
     if (data == null) {
+      // z. b. wurde der termin inzwischen auf einem anderen handy abgesagt
       throw const EventFailure('Der Termin existiert nicht mehr.');
     }
-    return EventModel.fromMap(snap.id, data);
+    return EventModel.fromMap(snapshot.id, data);
+  }
+
+  void _requireFuture(DateTime date, DateTime now) {
+    if (!date.isAfter(now)) {
+      throw const EventFailure('Der Termin muss in der Zukunft liegen.');
+    }
+  }
+
+  /// `limit(1)`: es reicht zu wissen, ob es überhaupt einen gibt.
+  Future<void> _requireNoUpcomingEvent() async {
+    final upcoming = await _events
+        .where('status', whereIn: _upcomingStatusNames)
+        .limit(1)
+        .get();
+    if (upcoming.docs.isNotEmpty) {
+      throw const EventFailure('Es gibt bereits einen kommenden Termin.');
+    }
   }
 
   void _requireHost(EventModel event, String currentUserId) {
@@ -183,26 +254,47 @@ class EventRepository {
   }
 }
 
+// -----------------------------------------------------------------------------
+// provider: so kommen screens an das repository und an die live-daten
+// -----------------------------------------------------------------------------
+
 final eventRepositoryProvider = Provider<EventRepository>(
   (ref) => EventRepository(ref.watch(firestoreProvider)),
 );
 
-/// Der nächste Termin, live.
+/// der nächste termin, live.
 final nextEventProvider = StreamProvider<EventModel?>(
   (ref) => ref.watch(eventRepositoryProvider).watchNextEvent(),
 );
 
-/// Abgeschlossene Termine, live.
+/// abgeschlossene termine, live.
 final pastEventsProvider = StreamProvider<List<EventModel>>(
   (ref) => ref.watch(eventRepositoryProvider).watchPastEvents(),
 );
 
-/// Wer laut Rotation den nächsten Termin ausrichtet (A-05).
+/// wer laut reihenfolge den nächsten termin ausrichtet.
+/// - die startseite zeigt damit „als nächstes lädt … ein“
+///
+/// braucht zwei live-quellen: mitglieder und abgeschlossene termine.
+/// jede davon kann gerade laden, einen fehler haben oder fertig sein.
+/// daraus wird ein gemeinsamer zustand:
+/// - eine quelle hat einen fehler -> fehler weitergeben
+/// - eine quelle lädt noch -> „lädt“
+/// - beide fertig -> gastgeber berechnen
+///
+/// das `!` heißt „ist hier sicher nicht null“: wer `hasError` ist, hat
+/// auch einen fehler und einen stacktrace.
 final nextHostProvider = Provider<AsyncValue<UserModel?>>((ref) {
-  final users = ref.watch(allUsersProvider);
-  final past = ref.watch(pastEventsProvider);
-  if (users.hasError) return AsyncError(users.error!, users.stackTrace!);
-  if (past.hasError) return AsyncError(past.error!, past.stackTrace!);
-  if (!users.hasValue || !past.hasValue) return const AsyncLoading();
-  return AsyncData(calculateNextHost(users.value!, past.value!));
+  final members = ref.watch(allUsersProvider);
+  final pastEvents = ref.watch(pastEventsProvider);
+
+  if (members.hasError) {
+    return AsyncError(members.error!, members.stackTrace!);
+  }
+  if (pastEvents.hasError) {
+    return AsyncError(pastEvents.error!, pastEvents.stackTrace!);
+  }
+  if (!members.hasValue || !pastEvents.hasValue) return const AsyncLoading();
+
+  return AsyncData(calculateNextHost(members.value!, pastEvents.value!));
 });
