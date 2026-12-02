@@ -5,8 +5,19 @@ import '../../../core/models/event_model.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/date_utils.dart';
 
-/// Karte mit allen Infos zum nächsten Termin (US-01): Datum, Uhrzeit,
-/// Countdown, Gastgeber, Adresse und Link zur Karte.
+/// (Enrico) karte auf der startseite mit allem, was man zum nächsten
+/// spieleabend wissen muss.
+/// - wann: datum, uhrzeit und countdown („in 3 tagen und 4 stunden“)
+/// - wo: gastgeber und adresse, dazu ein knopf, der die karten-app öffnet
+/// - in welchem zustand: etikett „geplant“, „läuft gerade“ oder
+///   „abgeschlossen“
+///
+/// technisch:
+/// - `StatelessWidget`: die karte hat keinen eigenen zustand, sie zeigt nur
+///   an, was sie von außen bekommt
+/// - „jetzt“ ([now]) kommt von außen statt aus `DateTime.now()`
+///   -> der screen aktualisiert es regelmäßig, der countdown läuft mit
+///   -> in tests lässt sich eine feste uhrzeit übergeben
 class EventCard extends StatelessWidget {
   const EventCard({
     super.key,
@@ -17,12 +28,21 @@ class EventCard extends StatelessWidget {
 
   final EventModel event;
   final DateTime now;
+
+  /// ist der angemeldete nutzer selbst der gastgeber? dann steht „(du)“
+  /// hinter dem namen.
   final bool isHost;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final text = theme.textTheme;
+    final textStyles = theme.textTheme;
+
+    // countdown nur vor dem abend
+    // -> läuft der abend schon oder ist er vorbei, ist „in 0 minuten“ sinnlos
+    final showCountdown = event.status == EventStatus.planned;
+    final hostLabel = isHost ? '${event.hostName} (du)' : event.hostName;
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
@@ -31,25 +51,30 @@ class EventCard extends StatelessWidget {
           children: [
             StatusChip(status: event.status),
             const SizedBox(height: AppSpacing.md),
-            Text(AppDate.longDate(event.date), style: text.titleLarge),
+
+            // wann
+            Text(AppDate.longDate(event.date), style: textStyles.titleLarge),
             const SizedBox(height: AppSpacing.xs),
-            Text(AppDate.time(event.date), style: text.titleMedium),
-            if (event.status == EventStatus.planned) ...[
+            Text(AppDate.time(event.date), style: textStyles.titleMedium),
+            // `if (...) ...[ ]` fügt mehrere widgets nur unter der bedingung ein
+            if (showCountdown) ...[
               const SizedBox(height: AppSpacing.sm),
               Text(
                 AppDate.countdown(event.date, now),
                 key: const Key('countdown'),
-                style: text.bodyLarge?.copyWith(
+                style: textStyles.bodyLarge?.copyWith(
                   color: theme.colorScheme.primary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ],
             const Divider(height: AppSpacing.xl),
+
+            // wo
             _InfoRow(
               icon: Icons.person_outline,
               label: 'Gastgeber:in',
-              value: isHost ? '${event.hostName} (du)' : event.hostName,
+              value: hostLabel,
             ),
             const SizedBox(height: AppSpacing.md),
             _InfoRow(
@@ -70,13 +95,21 @@ class EventCard extends StatelessWidget {
     );
   }
 
+  /// öffnet die adresse in google maps (app, sonst browser).
+  /// - so muss niemand die adresse abtippen, um den weg zu finden
+  /// - klappt das nicht (z. b. keine passende app), erscheint unten ein
+  ///   kurzer hinweis
   Future<void> _openMaps(BuildContext context) async {
+    // den „messenger“ für hinweise vor dem `await` holen
+    // -> nach dem warten ist der screen evtl. schon weg, dann darf
+    //    `context` nicht mehr benutzt werden
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await launchUrl(
+    final opened = await launchUrl(
       mapsUri(event.address),
+      // in einer eigenen app öffnen, nicht in einem fenster innerhalb der app
       mode: LaunchMode.externalApplication,
     );
-    if (!ok) {
+    if (!opened) {
       messenger.showSnackBar(
         const SnackBar(
           content: Text('Karten-App konnte nicht geöffnet werden.'),
@@ -86,6 +119,9 @@ class EventCard extends StatelessWidget {
   }
 }
 
+/// eine zeile mit symbol links, kleiner überschrift und wert darunter.
+/// - z. b. haus-symbol, „adresse“, „musterstraße 1, 12345 berlin“
+/// - eigenes widget, weil die karte es zweimal gleich braucht
 class _InfoRow extends StatelessWidget {
   const _InfoRow({
     required this.icon,
@@ -100,20 +136,22 @@ class _InfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final mutedColor = theme.colorScheme.onSurfaceVariant;
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: theme.colorScheme.onSurfaceVariant),
+        Icon(icon, color: mutedColor),
         const SizedBox(width: AppSpacing.md),
+        // `Expanded`: der text nimmt den restlichen platz und bricht bei
+        // langen adressen um, statt über den rand zu laufen
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                style: theme.textTheme.labelMedium?.copyWith(color: mutedColor),
               ),
               Text(value, style: theme.textTheme.bodyLarge),
             ],
@@ -124,7 +162,10 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-/// Farbiges Etikett für den Terminstatus.
+/// farbiges etikett für den zustand des termins.
+/// - auf einen blick erkennbar, ob der abend noch kommt, läuft oder vorbei ist
+/// - farben kommen aus dem farbschema der app (keine festen farben)
+///   -> passt automatisch zu hell- und dunkelmodus
 class StatusChip extends StatelessWidget {
   const StatusChip({super.key, required this.status});
 
@@ -133,7 +174,12 @@ class StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final (label, bg, fg, icon) = switch (status) {
+
+    // je zustand: text, hintergrund, schriftfarbe, symbol
+    // - `switch` mit `=>` liefert direkt einen wert
+    // - `(a, b, c, d)` ist ein record: mehrere werte auf einmal, die links
+    //   gleich in einzelne variablen aufgeteilt werden
+    final (label, background, foreground, icon) = switch (status) {
       EventStatus.planned => (
         'Geplant',
         scheme.secondaryContainer,
@@ -153,11 +199,12 @@ class StatusChip extends StatelessWidget {
         Icons.check_circle_outline,
       ),
     };
+
     return Chip(
-      avatar: Icon(icon, size: 18, color: fg),
+      avatar: Icon(icon, size: 18, color: foreground),
       label: Text(label),
-      labelStyle: TextStyle(color: fg),
-      backgroundColor: bg,
+      labelStyle: TextStyle(color: foreground),
+      backgroundColor: background,
       side: BorderSide.none,
     );
   }

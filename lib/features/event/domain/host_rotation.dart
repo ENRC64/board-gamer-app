@@ -33,7 +33,7 @@ UserModel? calculateNextHost(
 
   // nur abgeschlossene abende zählen als einsatz
   // - ein laufender oder abgesagter termin war (noch) kein echter abend
-  // - sortiert von alt nach neu, damit `.last` der letzte abend ist ->
+  // - sortiert von alt nach neu, damit `.last` der letzte abend ist
   final completedEvents =
       pastEvents
           .where((event) => event.status == EventStatus.completed)
