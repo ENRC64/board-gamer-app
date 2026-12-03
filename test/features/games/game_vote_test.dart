@@ -191,6 +191,21 @@ void main() {
         tester.widget<Text>(find.byKey(const Key('gameVoteResultsTitle'))).data,
         'Zwischenstand',
       );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('gameVoteResultsTitle')))
+            .textAlign,
+        TextAlign.center,
+      );
+      expect(find.byKey(const Key('gameVoteRank-g2')), findsOneWidget);
+      expect(find.byKey(const Key('gameVoteRank-g1')), findsOneWidget);
+      final titleStyle = tester
+          .widget<Text>(find.byKey(const Key('gameVoteResultTitle-g2')))
+          .style;
+      final voteStyle = tester
+          .widget<Text>(find.byKey(const Key('gameVoteCount-g2')))
+          .style;
+      expect(voteStyle?.fontSize, titleStyle?.fontSize);
       final azul = tester.getTopLeft(
         find.byKey(const Key('gameVoteResult-g2')),
       );
@@ -198,6 +213,12 @@ void main() {
         find.byKey(const Key('gameVoteResult-g1')),
       );
       expect(azul.dy, lessThan(catan.dy));
+      expect(
+        tester.getTopLeft(find.byKey(const Key('gameVoteRank-g2'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const Key('gameVoteRank-g1'))).dy,
+        ),
+      );
       expect(
         find.descendant(
           of: find.byType(AlertDialog),

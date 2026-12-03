@@ -64,19 +64,53 @@ class _EventGamesSectionState extends ConsumerState<EventGamesSection> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(title, key: const Key('gameVoteResultsTitle')),
+        title: Text(
+          title,
+          key: const Key('gameVoteResultsTitle'),
+          textAlign: TextAlign.center,
+        ),
         content: SizedBox(
           width: double.maxFinite,
-          child: ListView(
-            shrinkWrap: true,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              for (final r in results)
-                ListTile(
-                  key: Key('gameVoteResult-${r.suggestionId}'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(r.title),
-                  trailing: Text('${r.votes}'),
+              const SizedBox(height: AppSpacing.sm),
+              Divider(color: Theme.of(context).dividerColor),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (var index = 0; index < results.length; index++)
+                      ListTile(
+                        key: Key(
+                          'gameVoteResult-${results[index].suggestionId}',
+                        ),
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          results[index].title,
+                          key: Key(
+                            'gameVoteResultTitle-${results[index].suggestionId}',
+                          ),
+                          style: Theme.of(context).textTheme.bodyLarge,
+                        ),
+                        trailing: Text(
+                          '${results[index].votes}',
+                          key: Key(
+                            'gameVoteCount-${results[index].suggestionId}',
+                          ),
+                          style: Theme.of(context).textTheme.bodyLarge,
+                        ),
+                        leading: Text(
+                          '${index + 1}.',
+                          key: Key(
+                            'gameVoteRank-${results[index].suggestionId}',
+                          ),
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                  ],
                 ),
+              ),
             ],
           ),
         ),
