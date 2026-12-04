@@ -12,29 +12,49 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_indicator.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../profile/data/user_repository.dart';
 import '../../status/presentation/status_section.dart';
 import '../data/event_repository.dart';
 import 'event_card.dart';
 import 'event_controller.dart';
 
-/// Startseite „Termin“ (T-42): zeigt den nächsten Spieltermin (US-01) oder,
-/// wenn es keinen gibt, wer als Nächstes einlädt (US-02).
+/// (Enrico) startseite der app: der nächste spieleabend.
+/// - gibt es einen termin: karte mit allen infos, knöpfe für den gastgeber
+///   und darunter der quick-status
+/// - gibt es keinen: wer als nächstes einlädt; ist man das selbst, kann man
+///   hier den termin ansetzen
+///
+/// technisch:
+/// - die seite ist in kleine widgets aufgeteilt, jedes für einen fall:
+///   - [EventScreen]: lädt den termin und entscheidet, was angezeigt wird
+///   - [_EventView]: es gibt einen termin
+///   - [_HostActions]: knöpfe nur für den gastgeber
+///   - [_NoEventView]: es gibt keinen termin
+/// - `ConsumerWidget` = widget, das riverpod-provider lesen kann (`ref`)
+/// - die aktionen selbst (anlegen, starten …) macht der [EventController]
 class EventScreen extends ConsumerWidget {
   const EventScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Fehler aus Aktionen (anlegen, starten …) als Snackbar anzeigen.
-    ref.listen(eventControllerProvider, (_, state) {
-      if (state.hasError && !state.isLoading) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(state.error.toString())));
+    // schlägt eine aktion fehl, unten einen hinweis mit dem fehlertext zeigen
+    // - `ref.listen` reagiert auf änderungen, ohne die seite neu zu zeichnen
+    //   -> passend für einmalige reaktionen wie einen hinweis
+    ref.listen(eventControllerProvider, (_, actionState) {
+      final failed = actionState.hasError && !actionState.isLoading;
+      if (failed) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(actionState.error.toString())));
       }
     });
 
     final nextEvent = ref.watch(nextEventProvider);
+
     return Scaffold(
       appBar: AppBar(title: const Text('Nächster Termin')),
+      // `when` behandelt die drei möglichen zustände beim laden
+      // - `(_, _)`: fehler und stacktrace werden hier nicht gebraucht
       body: nextEvent.when(
         loading: () => const LoadingIndicator(message: 'Termin wird geladen'),
         error: (_, _) => ErrorView(
@@ -48,7 +68,7 @@ class EventScreen extends ConsumerWidget {
   }
 }
 
-/// Es gibt einen Termin: Karte, Aktionen für den Gastgeber, Quick-Status.
+/// es gibt einen termin: karte, gastgeber-knöpfe, quick-status.
 class _EventView extends ConsumerWidget {
   const _EventView({required this.event});
 
@@ -56,9 +76,10 @@ class _EventView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final uid = ref.watch(authStateProvider).value?.uid;
+    final myUid = ref.watch(authStateProvider).value?.uid;
+    // aktuelle uhrzeit für den countdown, tickt alle 30 sekunden weiter
     final now = ref.watch(clockProvider).value ?? DateTime.now();
-    final isHost = uid == event.hostId;
+    final isHost = myUid == event.hostId;
 
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
@@ -75,7 +96,13 @@ class _EventView extends ConsumerWidget {
   }
 }
 
-/// Knöpfe nur für den Gastgeber (A-06): starten, beenden, verschieben, absagen.
+/// knöpfe, die nur der gastgeber sieht.
+/// - er leitet den abend, darum darf nur er starten, beenden, verschieben
+///   und absagen
+/// - abend geplant: starten, datum ändern, absagen
+/// - abend läuft: nur noch beenden
+/// - alles, was sich nicht rückgängig machen lässt, wird vorher in einem
+///   dialog bestätigt -> schützt vor versehentlichem tippen
 class _HostActions extends ConsumerWidget {
   const _HostActions({required this.event});
 
@@ -84,25 +111,29 @@ class _HostActions extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(eventControllerProvider.notifier);
-    final busy = ref.watch(eventControllerProvider).isLoading;
+    final isBusy = ref.watch(eventControllerProvider).isLoading;
     final scheme = Theme.of(context).colorScheme;
+
+    // während eine aktion läuft, sind alle knöpfe gesperrt
+    // - ein knopf mit `onPressed: null` ist in flutter automatisch grau
+    //   und reagiert nicht
+    VoidCallback? unlessBusy(VoidCallback onPressed) =>
+        isBusy ? null : onPressed;
 
     if (event.status == EventStatus.active) {
       return FilledButton.icon(
         key: const Key('finishButton'),
-        onPressed: busy
-            ? null
-            : () async {
-                final ok = await confirm(
-                  context,
-                  title: 'Abend beenden?',
-                  message:
-                      'Danach können alle den Abend bewerten. '
-                      'Das lässt sich nicht rückgängig machen.',
-                  confirmLabel: 'Beenden',
-                );
-                if (ok) await controller.finish(event.id);
-              },
+        onPressed: unlessBusy(
+          () => _confirmThen(
+            context,
+            title: 'Abend beenden?',
+            message:
+                'Danach können alle den Abend bewerten. '
+                'Das lässt sich nicht rückgängig machen.',
+            confirmLabel: 'Beenden',
+            action: () => controller.finish(event.id),
+          ),
+        ),
         icon: const Icon(Icons.stop_circle_outlined),
         label: const Text('Abend beenden'),
       );
@@ -113,98 +144,136 @@ class _HostActions extends ConsumerWidget {
       children: [
         FilledButton.icon(
           key: const Key('startButton'),
-          onPressed: busy
-              ? null
-              : () async {
-                  final ok = await confirm(
-                    context,
-                    title: 'Abend starten?',
-                    message:
-                        'Die Spieleabstimmung endet damit. '
-                        'Das lässt sich nicht rückgängig machen.',
-                    confirmLabel: 'Starten',
-                  );
-                  if (ok) await controller.start(event.id);
-                },
+          onPressed: unlessBusy(
+            () => _confirmThen(
+              context,
+              title: 'Abend starten?',
+              message:
+                  'Die Spieleabstimmung endet damit. '
+                  'Das lässt sich nicht rückgängig machen.',
+              confirmLabel: 'Starten',
+              action: () => controller.start(event.id),
+            ),
+          ),
           icon: const Icon(Icons.play_arrow),
           label: const Text('Abend starten'),
         ),
         const SizedBox(height: AppSpacing.sm),
         OutlinedButton.icon(
           key: const Key('rescheduleButton'),
-          onPressed: busy
-              ? null
-              : () async {
-                  final date = await pickDateTime(context, initial: event.date);
-                  if (date != null) await controller.reschedule(event.id, date);
-                },
+          onPressed: unlessBusy(() => _pickNewDate(context, controller)),
           icon: const Icon(Icons.edit_calendar_outlined),
           label: const Text('Datum ändern'),
         ),
         TextButton.icon(
           key: const Key('cancelButton'),
+          // rot, weil absagen für alle folgen hat
           style: TextButton.styleFrom(foregroundColor: scheme.error),
-          onPressed: busy
-              ? null
-              : () async {
-                  final ok = await confirm(
-                    context,
-                    title: 'Termin absagen?',
-                    message: 'Der Termin wird für alle gelöscht.',
-                    confirmLabel: 'Absagen',
-                    destructive: true,
-                  );
-                  if (ok) await controller.cancel(event.id);
-                },
+          onPressed: unlessBusy(
+            () => _confirmThen(
+              context,
+              title: 'Termin absagen?',
+              message: 'Der Termin wird für alle gelöscht.',
+              confirmLabel: 'Absagen',
+              destructive: true,
+              action: () => controller.cancel(event.id),
+            ),
+          ),
           icon: const Icon(Icons.event_busy_outlined),
           label: const Text('Termin absagen'),
         ),
       ],
     );
   }
+
+  /// fragt erst in einem dialog nach und führt [action] nur bei „ja“ aus.
+  /// - [destructive]: bestätigungsknopf in rot (z. b. beim absagen)
+  Future<void> _confirmThen(
+    BuildContext context, {
+    required String title,
+    required String message,
+    required String confirmLabel,
+    bool destructive = false,
+    required Future<bool> Function() action,
+  }) async {
+    final confirmed = await confirm(
+      context,
+      title: title,
+      message: message,
+      confirmLabel: confirmLabel,
+      destructive: destructive,
+    );
+    if (confirmed) await action();
+  }
+
+  /// lässt ein neues datum wählen und verschiebt den termin dorthin.
+  /// - kein extra-dialog: wer abbricht, ändert nichts
+  Future<void> _pickNewDate(
+    BuildContext context,
+    EventController controller,
+  ) async {
+    final newDate = await pickDateTime(context, initial: event.date);
+    if (newDate != null) await controller.reschedule(event.id, newDate);
+  }
 }
 
-/// Kein Termin: Wer ist dran? Ist das der Nutzer selbst, kann er ansetzen.
+/// es gibt keinen termin: wer ist als nächstes gastgeber?
 class _NoEventView extends ConsumerWidget {
   const _NoEventView();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final uid = ref.watch(authStateProvider).value?.uid;
+    final myUid = ref.watch(authStateProvider).value?.uid;
     final nextHost = ref.watch(nextHostProvider);
 
     return nextHost.when(
       loading: () => const LoadingIndicator(),
       error: (_, _) => ErrorView(
         message: 'Gastgeber konnte nicht bestimmt werden.',
-        onRetry: () => ref.invalidate(nextEventProvider),
+        // „erneut versuchen“ muss die beiden quellen neu laden, aus denen
+        // der gastgeber berechnet wird: mitglieder und abgeschlossene termine
+        // - `nextHostProvider` selbst neu zu laden reicht nicht, er rechnet
+        //   nur mit dem, was die quellen schon geliefert haben (auch fehler)
+        // - `invalidate` verwirft den alten stand, die quelle startet neu
+        onRetry: () {
+          ref.invalidate(allUsersProvider);
+          ref.invalidate(pastEventsProvider);
+        },
       ),
-      data: (host) => _buildFor(context, ref, host, uid),
+      data: (host) => _viewFor(context, ref, nextHost: host, myUid: myUid),
     );
   }
 
-  Widget _buildFor(
+  /// vier fälle, von „nichts zu tun“ bis „termin ansetzen“
+  Widget _viewFor(
     BuildContext context,
-    WidgetRef ref,
-    UserModel? host,
-    String? uid,
-  ) {
-    if (host == null) {
+    WidgetRef ref, {
+    required UserModel? nextHost,
+    required String? myUid,
+  }) {
+    // fall 1: noch niemand registriert -> es gibt keinen gastgeber
+    if (nextHost == null) {
       return const EmptyState(
         icon: Icons.group_outlined,
         title: 'Noch keine Mitglieder',
       );
     }
-    if (host.uid != uid) {
+
+    // fall 2: jemand anderes ist dran -> nur anzeigen, wer
+    final isMyTurn = nextHost.uid == myUid;
+    if (!isMyTurn) {
       return EmptyState(
         icon: Icons.event_outlined,
         title: 'Noch kein Termin',
         message:
-            'Als Nächstes lädt ${host.displayName} ein '
+            'Als Nächstes lädt ${nextHost.displayName} ein '
             'und legt den Termin fest.',
       );
     }
-    if (!host.hasAddress) {
+
+    // fall 3: ich bin dran, aber ohne adresse
+    // -> erst ins profil, sonst wüsste niemand, wohin
+    if (!nextHost.hasAddress) {
       return EmptyState(
         icon: Icons.home_outlined,
         title: 'Du bist als Nächstes Gastgeber:in',
@@ -215,20 +284,24 @@ class _NoEventView extends ConsumerWidget {
         onAction: () => context.go(AppRoutes.profile),
       );
     }
-    final busy = ref.watch(eventControllerProvider).isLoading;
+
+    // fall 4: ich bin dran und habe eine adresse -> termin ansetzen
+    final isBusy = ref.watch(eventControllerProvider).isLoading;
     return EmptyState(
       icon: Icons.celebration_outlined,
       title: 'Du bist als Nächstes Gastgeber:in',
       message: 'Leg Datum und Uhrzeit für den nächsten Spieleabend fest.',
-      actionLabel: busy ? 'Wird angelegt …' : 'Termin ansetzen',
-      onAction: busy
-          ? null
-          : () async {
-              final date = await pickDateTime(context);
-              if (date != null) {
-                await ref.read(eventControllerProvider.notifier).create(date);
-              }
-            },
+      actionLabel: isBusy ? 'Wird angelegt …' : 'Termin ansetzen',
+      onAction: isBusy ? null : () => _pickDateAndCreate(context, ref),
     );
+  }
+
+  /// datum wählen lassen und damit den termin anlegen.
+  /// - wer die auswahl abbricht, legt nichts an
+  Future<void> _pickDateAndCreate(BuildContext context, WidgetRef ref) async {
+    final date = await pickDateTime(context);
+    if (date != null) {
+      await ref.read(eventControllerProvider.notifier).create(date);
+    }
   }
 }

@@ -5,40 +5,104 @@ import '../../auth/data/auth_repository.dart';
 import '../data/event_failure.dart';
 import '../data/event_repository.dart';
 
-/// Führt die Aktionen rund um den Termin aus (anlegen, verschieben,
-/// starten, beenden, absagen). Zustand: lädt / Fehler / fertig.
+/// (Enrico) führt aus, was nutzer auf der startseite mit dem termin machen:
+/// anlegen, verschieben, starten, beenden, absagen.
+/// - der screen sagt nur „termin starten“, alles weitere passiert hier
+/// - solange eine aktion läuft, sind die knöpfe gesperrt
+///   -> niemand legt aus versehen durch doppeltes tippen zwei termine an
+/// - geht etwas schief, zeigt der screen den fehlertext unten an
+///
+/// technisch:
+/// - controller = vermittler zwischen screen und repository
+///   -> der screen kennt das repository nicht, das repository kennt den
+///      screen nicht
+/// - `AsyncNotifier<void>`: ein riverpod-baustein, der einen zustand hält
+///   und änderungen an alle beobachter meldet
+///   - `void`: es gibt kein ergebnis zum anzeigen, nur den zustand der
+///     letzten aktion
+///   - mögliche zustände: lädt (`AsyncLoading`), fehler (`AsyncError`),
+///     fertig (`AsyncData`)
 class EventController extends AsyncNotifier<void> {
+  /// startzustand: nichts zu tun, also sofort „fertig“
   @override
   Future<void> build() async {}
 
-  EventRepository get _repo => ref.read(eventRepositoryProvider);
+  EventRepository get _repository => ref.read(eventRepositoryProvider);
 
-  String get _uid {
+  /// uid des angemeldeten nutzers
+  /// - das repository braucht sie, um zu prüfen, ob er gastgeber ist
+  /// - ist niemand angemeldet (z. b. sitzung abgelaufen), gibt es einen
+  ///   fehler mit hinweis statt eines absturzes
+  String get _currentUserId {
     final user = ref.read(authStateProvider).value;
     if (user == null) throw const EventFailure('Bitte erneut anmelden.');
     return user.uid;
   }
 
-  Future<bool> create(DateTime date) =>
-      _run(() => _repo.createNextEvent(currentUserId: _uid, date: date));
+  // ---------------------------------------------------------------------------
+  // aktionen für den screen
+  // alle geben `true` zurück, wenn es geklappt hat, sonst `false`
+  // ---------------------------------------------------------------------------
 
-  Future<bool> reschedule(String eventId, DateTime date) => _run(
-    () => _repo.updateDate(eventId: eventId, date: date, currentUserId: _uid),
-  );
+  Future<bool> create(DateTime date) {
+    return _runAction(
+      () => _repository.createNextEvent(
+        currentUserId: _currentUserId,
+        date: date,
+      ),
+    );
+  }
 
-  Future<bool> start(String eventId) => _status(eventId, EventStatus.active);
+  Future<bool> reschedule(String eventId, DateTime date) {
+    return _runAction(
+      () => _repository.updateDate(
+        eventId: eventId,
+        date: date,
+        currentUserId: _currentUserId,
+      ),
+    );
+  }
+
+  Future<bool> start(String eventId) =>
+      _changeStatus(eventId, EventStatus.active);
 
   Future<bool> finish(String eventId) =>
-      _status(eventId, EventStatus.completed);
+      _changeStatus(eventId, EventStatus.completed);
 
-  Future<bool> cancel(String eventId) =>
-      _run(() => _repo.deleteEvent(eventId: eventId, currentUserId: _uid));
+  Future<bool> cancel(String eventId) {
+    return _runAction(
+      () => _repository.deleteEvent(
+        eventId: eventId,
+        currentUserId: _currentUserId,
+      ),
+    );
+  }
 
-  Future<bool> _status(String eventId, EventStatus next) => _run(
-    () => _repo.updateStatus(eventId: eventId, next: next, currentUserId: _uid),
-  );
+  // ---------------------------------------------------------------------------
+  // hilfsfunktionen
+  // ---------------------------------------------------------------------------
 
-  Future<bool> _run(Future<void> Function() action) async {
+  Future<bool> _changeStatus(String eventId, EventStatus next) {
+    return _runAction(
+      () => _repository.updateStatus(
+        eventId: eventId,
+        next: next,
+        currentUserId: _currentUserId,
+      ),
+    );
+  }
+
+  /// führt [action] aus und hält den zustand dabei aktuell.
+  /// 1. zustand auf „lädt“ -> der screen sperrt die knöpfe
+  /// 2. aktion ausführen
+  ///    - `AsyncValue.guard` fängt jeden fehler ab und macht daraus einen
+  ///      fehler-zustand -> kein `try`/`catch` nötig, kein absturz
+  ///    - auch der fehler aus [_currentUserId] landet hier, weil die uid erst
+  ///      innerhalb der aktion gelesen wird
+  /// 3. ergebnis als neuen zustand setzen -> „fertig“ oder „fehler“
+  ///    - `ref.mounted`: ist der controller inzwischen weg (z. b. abgemeldet),
+  ///      darf er keinen zustand mehr setzen
+  Future<bool> _runAction(Future<void> Function() action) async {
     state = const AsyncLoading();
     final result = await AsyncValue.guard(action);
     if (ref.mounted) state = result;

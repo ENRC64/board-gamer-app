@@ -1,21 +1,46 @@
 import 'firestore_converters.dart';
 
-/// Lebenszyklus eines Spieltermins (A-06): planned → active → completed.
+/// (Enrico) ein spieltermin und sein zustand, so wie die app ihn kennt.
+/// - ein termin = ein spieleabend bei einem mitglied zu hause
+/// - enthält alles, was die app zum abend anzeigt und prüft: wann, wo, wer
+///   lädt ein, in welchem zustand, und die fristen der abstimmungen
+///
+/// technisch:
+/// - ein model = eine reine datenklasse, ohne firestore-zugriff und ohne
+///   logik für die oberfläche
+/// - firestore speichert dokumente als `Map` (schlüssel -> wert)
+///   -> [EventModel.fromMap] baut daraus ein objekt, [toMap] den rückweg
+/// - alle felder sind `final`: ein termin wird nie verändert, sondern bei
+///   bedarf als neue kopie erzeugt ([copyWith])
+///   -> kein teil der app kann einem anderen heimlich daten ändern
+
+/// die drei zustände eines spieleabends, immer in dieser reihenfolge:
+/// geplant -> läuft gerade -> abgeschlossen.
+/// - nur vorwärts: ein beendeter abend wird nicht wieder „laufend“
+///   -> bewertungen und gastgeber-reihenfolge bauen auf abgeschlossenen
+///      abenden auf und dürfen sich nicht mehr ändern
+/// - eine absage ist kein eigener zustand, der termin wird dann gelöscht
 enum EventStatus {
   planned,
   active,
   completed;
 
+  /// liest den zustand aus dem text in firestore (z. b. `'active'`).
+  /// - unbekannter oder fehlender text -> `planned`
+  ///   -> ein kaputter datensatz lässt die app nicht abstürzen
   static EventStatus fromName(String? name) => EventStatus.values.firstWhere(
-    (s) => s.name == name,
+    (status) => status.name == name,
     orElse: () => EventStatus.planned,
   );
 
-  /// Erlaubt sind nur Schritte vorwärts um genau eine Stufe.
+  /// darf der termin von diesem zustand nach [next] wechseln?
+  /// - nur genau eine stufe vorwärts
+  /// - `index` = position im enum: planned 0, active 1, completed 2
+  ///   -> erlaubt ist also nur 0 -> 1 und 1 -> 2
   bool canTransitionTo(EventStatus next) => next.index == index + 1;
 }
 
-/// Spieltermin, gespeichert unter `/events/{eventId}`.
+/// ein spieltermin, gespeichert in firestore unter `/events/{id}`.
 class EventModel {
   const EventModel({
     required this.id,
@@ -30,36 +55,62 @@ class EventModel {
     this.selectedFoodCategory,
   });
 
+  // --- pflichtangaben: hat jeder termin ---
+
+  /// id des firestore-dokuments
   final String id;
+
+  /// wann der abend beginnt (datum und uhrzeit)
   final DateTime date;
+
+  /// uid und anzeigename des gastgebers
+  /// - der name wird mitgespeichert, damit die startseite ihn ohne extra
+  ///   abfrage im profil anzeigen kann
   final String hostId;
   final String hostName;
 
-  /// Kopie der Host-Adresse zum Anlegezeitpunkt (A-03).
+  /// adresse des gastgebers, kopiert beim anlegen des termins
+  /// - kopie statt verweis aufs profil: zieht der gastgeber später um,
+  ///   stimmt die adresse vergangener termine trotzdem noch
   final String address;
+
   final EventStatus status;
+
+  // --- optionale angaben: `?` heißt, der wert kann fehlen (`null`) ---
+
+  /// wann der termin angelegt wurde
   final DateTime? createdAt;
 
-  /// Ende des Spiele-Votings (US-04).
+  /// ende der abstimmung über die spiele
   final DateTime? votingDeadline;
 
-  /// Frist der Essensabstimmung (A-13, US-07, US-08). Standard: 48 h vor
-  /// dem Termin. Die Erinnerung (A-14) liegt 24 h davor und wird daraus
-  /// berechnet, nicht gespeichert.
+  /// ende der abstimmung über die essensrichtung
+  /// - normalerweise 48 h vor dem termin
+  /// - die erinnerung 24 h davor wird daraus berechnet, nicht gespeichert
+  ///   -> verschiebt sich die frist, stimmt die erinnerung automatisch mit
   final DateTime? foodVotingDeadline;
 
-  /// Ergebnis des Essens-Votings (A-13).
+  /// gewählte essensrichtung, steht erst nach der frist fest
   final String? selectedFoodCategory;
 
+  /// ersatzdatum, falls in firestore gar kein datum steht.
+  /// - 1.1.1970 (zeitpunkt 0): sollte nie vorkommen, aber die app stürzt
+  ///   dann nicht ab, und der termin fällt durch das alte datum auf
+  static final _missingDate = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// baut einen termin aus einem firestore-dokument.
+  /// - fehlende texte werden zu `''`, fehlende daten zu `null`
+  ///   -> alte oder unvollständige dokumente führen nicht zum absturz
   factory EventModel.fromMap(String id, Map<String, dynamic> map) {
+    // liest einen text; fehlt er oder ist er kein text -> leerer text
+    String textOf(String key) => map[key] as String? ?? '';
+
     return EventModel(
       id: id,
-      date:
-          dateFromFirestore(map['date']) ??
-          DateTime.fromMillisecondsSinceEpoch(0),
-      hostId: map['hostId'] as String? ?? '',
-      hostName: map['hostName'] as String? ?? '',
-      address: map['address'] as String? ?? '',
+      date: dateFromFirestore(map['date']) ?? _missingDate,
+      hostId: textOf('hostId'),
+      hostName: textOf('hostName'),
+      address: textOf('address'),
       status: EventStatus.fromName(map['status'] as String?),
       createdAt: dateFromFirestore(map['createdAt']),
       votingDeadline: dateFromFirestore(map['votingDeadline']),
@@ -68,6 +119,10 @@ class EventModel {
     );
   }
 
+  /// wandelt den termin in eine `Map` zum speichern in firestore.
+  /// - die id steht nicht drin, sie ist der name des dokuments
+  /// - `if (... != null)` in der map: das feld wird nur geschrieben, wenn
+  ///   es einen wert hat -> keine leeren felder im dokument
   Map<String, dynamic> toMap() {
     return {
       'date': dateToFirestore(date),
@@ -85,6 +140,10 @@ class EventModel {
     };
   }
 
+  /// kopie des termins, in der nur die angegebenen felder anders sind.
+  /// - beispiel: `event.copyWith(status: EventStatus.completed)`
+  /// - `??` heißt: neuer wert, falls angegeben, sonst der alte
+  /// - grenze: ein feld lässt sich so nicht auf `null` zurücksetzen
   EventModel copyWith({
     DateTime? date,
     String? hostId,
@@ -109,6 +168,13 @@ class EventModel {
       selectedFoodCategory: selectedFoodCategory ?? this.selectedFoodCategory,
     );
   }
+
+  // gleichheit: zwei termine sind gleich, wenn alle felder gleich sind
+  // - ohne das wären zwei objekte mit denselben daten trotzdem „verschieden“
+  //   (dart vergleicht sonst nur, ob es dasselbe objekt im speicher ist)
+  // - wichtig für tests (`expect(a, b)`) und für riverpod, das nur bei
+  //   echten änderungen neu zeichnet
+  // - `hashCode` muss zu `==` passen: gleiche objekte -> gleicher hashcode
 
   @override
   bool operator ==(Object other) =>
