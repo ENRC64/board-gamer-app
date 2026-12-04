@@ -2,7 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_spacing.dart';
 
-/// Einheitlicher Ladezustand für Screens.
+/// (Enrico) einheitliche anzeige, solange ein screen daten lädt.
+/// - drehender kreis in der mitte, darunter optional ein text wie
+///   „termin wird geladen“
+/// - man sieht, dass die app arbeitet und nicht hängt
+///
+/// technisch:
+/// - jeder screen zeigt das im fall `when(loading: …)`
+/// - `message!`: das `!` sagt „ist hier sicher nicht null“, weil die
+///   zeile nur bei `message != null` eingefügt wird
 class LoadingIndicator extends StatelessWidget {
   const LoadingIndicator({super.key, this.message});
 

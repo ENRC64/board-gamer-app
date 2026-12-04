@@ -1,59 +1,89 @@
 import '../../../core/models/event_model.dart';
 
-/// Regeln für Frist und Erinnerungen der Essensabstimmung (T-61, A-13, A-14).
+/// (Enrico) wann endet die essensabstimmung, und wann wird an sie erinnert?
+/// - vor jedem spieleabend stimmt die gruppe ab, welche essensrichtung
+///   bestellt wird (z. b. italienisch, asiatisch)
+/// - die abstimmung braucht eine frist, damit der gastgeber rechtzeitig
+///   weiß, wo er bestellen soll
+/// - wer noch nicht abgestimmt hat, bekommt vorher eine erinnerung
 ///
-/// Alles hier sind reine Funktionen: Sie bekommen „jetzt“ als Parameter und
-/// rechnen nur. Das Einplanen der Benachrichtigungen übernimmt
-/// `food_reminders.dart`.
+/// technisch:
+/// - nur reine funktionen: sie bekommen „jetzt“ als parameter und rechnen nur
+///   -> kein firestore, keine uhr, keine benachrichtigung
+///   -> in tests mit festen zeiten prüfbar
+/// - das eigentliche einplanen der benachrichtigungen macht
+///   `food_reminders.dart` mit den zeiten von hier
+/// - `abstract final class`: nur ein behälter für zusammengehörige regeln,
+///   davon wird nie ein objekt erzeugt
 abstract final class FoodReminderRules {
-  /// Standardfrist: 48 Stunden vor dem Termin (A-13).
+  /// frist im normalfall: 48 stunden vor dem termin
+  /// - genug zeit, damit alle abstimmen können
+  /// - und der gastgeber danach noch einen lieferdienst aussuchen kann
   static const deadlineBeforeEvent = Duration(hours: 48);
 
-  /// Erinnerung: 24 Stunden vor der Frist (A-14).
+  /// erinnerung: 24 stunden vor der frist
+  /// - ein tag reicht, um noch abzustimmen
+  /// - kommt nicht so früh, dass man sie wieder vergisst
   static const reminderBeforeDeadline = Duration(hours: 24);
 
-  /// Frist für einen Termin am [eventDate].
+  /// frist für einen termin am [eventDate].
+  /// - normalfall: 48 stunden vorher
+  /// - termin kurzfristig angesetzt (weniger als 48 stunden im voraus):
+  ///   frist liegt genau in der mitte zwischen jetzt und termin
+  ///   -> eine frist in der vergangenheit wäre sinnlos
+  ///   -> so bleibt trotzdem zeit zum abstimmen und zum bestellen
   ///
-  /// Normalfall: 48 h vorher. Wird der Termin kurzfristig angesetzt (weniger
-  /// als 48 h im Voraus), liegt die Frist in der Mitte zwischen jetzt und
-  /// Termin, damit trotzdem Zeit zum Abstimmen und Bestellen bleibt.
+  /// beispiel: jetzt 10 uhr, termin heute 20 uhr -> frist 15 uhr
   static DateTime defaultDeadline(DateTime eventDate, DateTime now) {
-    final regular = eventDate.subtract(deadlineBeforeEvent);
-    if (regular.isAfter(now)) return regular;
-    return now.add(eventDate.difference(now) ~/ 2);
+    final regularDeadline = eventDate.subtract(deadlineBeforeEvent);
+    if (regularDeadline.isAfter(now)) return regularDeadline;
+
+    // `~/` teilt ganzzahlig, hier: die zeitspanne bis zum termin halbiert
+    final halfTimeUntilEvent = eventDate.difference(now) ~/ 2;
+    return now.add(halfTimeUntilEvent);
   }
 
-  /// Wann soll ein Mitglied an die Abstimmung erinnert werden?
+  /// wann soll ein mitglied an die abstimmung erinnert werden?
+  /// - 24 stunden vor der frist
   ///
-  /// `null` heißt: keine Erinnerung, weil der Termin nicht mehr geplant ist,
-  /// es keine Frist gibt, schon abgestimmt wurde oder der Zeitpunkt
-  /// (24 h vor Frist) schon vorbei ist.
+  /// `null` heißt: keine erinnerung, weil …
+  /// - der termin nicht mehr geplant ist (läuft schon oder ist vorbei)
+  /// - es keine frist gibt
+  /// - das mitglied schon abgestimmt hat -> erinnerung wäre nur störend
+  /// - der zeitpunkt schon vorbei ist -> nachträglich erinnern bringt nichts
   static DateTime? voterReminderTime({
     required EventModel event,
     required bool hasVoted,
     required DateTime now,
   }) {
     final deadline = event.foodVotingDeadline;
-    if (event.status != EventStatus.planned || deadline == null || hasVoted) {
-      return null;
-    }
-    final at = deadline.subtract(reminderBeforeDeadline);
-    return at.isAfter(now) ? at : null;
+    final isStillPlanned = event.status == EventStatus.planned;
+    if (!isStillPlanned || deadline == null || hasVoted) return null;
+
+    final reminderTime = deadline.subtract(reminderBeforeDeadline);
+    final isStillAhead = reminderTime.isAfter(now);
+    return isStillAhead ? reminderTime : null;
   }
 
-  /// Wann soll der Gastgeber erfahren, dass die Abstimmung beendet ist
-  /// (US-08)? Nur für den Gastgeber und nur, wenn die Frist noch kommt.
+  /// wann erfährt der gastgeber, dass die abstimmung beendet ist?
+  /// - genau zur frist: ab dann steht das ergebnis fest und er kann bestellen
+  ///
+  /// `null` heißt: keine benachrichtigung, weil …
+  /// - die person mit [myUid] nicht der gastgeber ist -> betrifft sie nicht
+  /// - der termin nicht mehr geplant ist
+  /// - es keine frist gibt
+  /// - die frist schon vorbei ist
   static DateTime? hostResultTime({
     required EventModel event,
     required String myUid,
     required DateTime now,
   }) {
     final deadline = event.foodVotingDeadline;
-    if (event.hostId != myUid ||
-        event.status != EventStatus.planned ||
-        deadline == null) {
-      return null;
-    }
-    return deadline.isAfter(now) ? deadline : null;
+    final isHost = event.hostId == myUid;
+    final isStillPlanned = event.status == EventStatus.planned;
+    if (!isHost || !isStillPlanned || deadline == null) return null;
+
+    final isStillAhead = deadline.isAfter(now);
+    return isStillAhead ? deadline : null;
   }
 }

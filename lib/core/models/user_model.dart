@@ -1,6 +1,18 @@
 import 'firestore_converters.dart';
 
-/// Mitglied der Spielgruppe, gespeichert unter `/users/{uid}` (A-01, A-02).
+/// (Enrico) ein mitglied der spielgruppe mit seinem profil.
+/// - name: so sehen die anderen einen in der app
+/// - adresse: wird gebraucht, sobald man gastgeber ist, denn der abend
+///   findet bei einem zu hause statt
+/// - registrierungsdatum: entscheidet bei gleichstand in der
+///   gastgeber-reihenfolge
+///
+/// technisch:
+/// - model = reine datenklasse ohne firestore-zugriff
+/// - gespeichert unter `/users/{uid}`; die uid kommt vom login-konto
+///   (firebase auth), dadurch gehören konto und profil fest zusammen
+/// - [UserModel.fromMap] baut das objekt aus einem firestore-dokument,
+///   [toMap] den rückweg
 class UserModel {
   const UserModel({
     required this.uid,
@@ -14,25 +26,36 @@ class UserModel {
   final String displayName;
   final String email;
 
-  /// Wohnadresse; Pflicht, bevor jemand Gastgeber werden kann (A-02).
+  /// wohnadresse, darf anfangs leer sein
+  /// - pflicht erst, wenn man als gastgeber einen termin ansetzen will
   final String address;
 
-  /// Registrierungszeitpunkt, letzter Tie-Breaker der Host-Rotation (A-05).
+  /// wann sich das mitglied registriert hat
+  /// - bei gleichstand in der gastgeber-reihenfolge kommt zuerst dran, wer
+  ///   länger dabei ist
   final DateTime? createdAt;
 
+  /// hat das mitglied eine adresse eingetragen? nur leerzeichen zählen nicht.
   bool get hasAddress => address.trim().isNotEmpty;
 
+  /// baut ein profil aus einem firestore-dokument.
+  /// - fehlende texte werden zu `''` -> kein absturz bei alten dokumenten
   factory UserModel.fromMap(String uid, Map<String, dynamic> map) {
+    // liest einen text; fehlt er oder ist er kein text -> leerer text
+    String textOf(String key) => map[key] as String? ?? '';
+
     return UserModel(
       uid: uid,
-      displayName: map['displayName'] as String? ?? '',
-      email: map['email'] as String? ?? '',
-      address: map['address'] as String? ?? '',
+      displayName: textOf('displayName'),
+      email: textOf('email'),
+      address: textOf('address'),
       createdAt: dateFromFirestore(map['createdAt']),
     );
   }
 
-  /// Ohne `uid`, da diese die Dokument-ID ist.
+  /// wandelt das profil in eine `Map` zum speichern in firestore.
+  /// - ohne `uid`, die ist der name des dokuments
+  /// - `createdAt` nur, wenn es einen wert hat
   Map<String, dynamic> toMap() {
     return {
       'displayName': displayName,
@@ -42,6 +65,9 @@ class UserModel {
     };
   }
 
+  /// kopie, in der nur die angegebenen felder anders sind.
+  /// - beispiel: `user.copyWith(address: 'neue str. 2')`
+  /// - `??` heißt: neuer wert, falls angegeben, sonst der alte
   UserModel copyWith({
     String? displayName,
     String? email,
@@ -56,6 +82,10 @@ class UserModel {
       createdAt: createdAt ?? this.createdAt,
     );
   }
+
+  // gleichheit: zwei profile sind gleich, wenn alle felder gleich sind
+  // - sonst vergleicht dart nur, ob es dasselbe objekt im speicher ist
+  // - `hashCode` muss zu `==` passen: gleiche objekte -> gleicher hashcode
 
   @override
   bool operator ==(Object other) =>

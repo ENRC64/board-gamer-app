@@ -12,13 +12,25 @@ import '../../auth/data/auth_repository.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../data/user_repository.dart';
 
-/// Profil anzeigen und bearbeiten (Name, Adresse) sowie abmelden (A-02).
+/// (Enrico) profil-seite: eigenen namen und adresse ansehen und ändern,
+/// außerdem abmelden.
+/// - der name ist das, was die anderen in der app von einem sehen
+/// - die adresse braucht man, um gastgeber zu sein; fehlt sie, weist ein
+///   farbiger hinweis darauf hin
+///
+/// technisch:
+/// - [ProfileScreen]: lädt das profil und entscheidet, was angezeigt wird
+///   (laden, fehler, kein profil, formular)
+/// - [_ProfileForm]: das formular zum bearbeiten
+/// - gespeichert wird über das `UserRepository`, abgemeldet über den
+///   `AuthController`
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(currentUserProfileProvider);
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Profil'),
@@ -26,44 +38,70 @@ class ProfileScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Abmelden',
             icon: const Icon(Icons.logout),
-            onPressed: () =>
-                ref.read(authControllerProvider.notifier).signOut(),
+            onPressed: () => _signOut(ref),
           ),
         ],
       ),
       body: profile.when(
         loading: () => const LoadingIndicator(message: 'Profil wird geladen'),
-        error: (e, _) => ErrorView(
+        error: (_, _) => ErrorView(
           message: 'Profil konnte nicht geladen werden.',
           onRetry: () => ref.invalidate(currentUserProfileProvider),
         ),
         data: (user) {
-          if (user == null) {
-            final authUser = ref.watch(authStateProvider).value;
-            return EmptyState(
-              icon: Icons.person_off_outlined,
-              title: 'Noch kein Profil vorhanden',
-              message: 'Lege dein Profil an, um Termine ausrichten zu können.',
-              actionLabel: 'Profil anlegen',
-              onAction: authUser == null
-                  ? null
-                  : () => ref
-                        .read(userRepositoryProvider)
-                        .updateProfile(
-                          uid: authUser.uid,
-                          email: authUser.email ?? '',
-                          displayName: authUser.displayName ?? '',
-                          address: '',
-                        ),
-            );
-          }
-          return _ProfileForm(user: user);
+          if (user != null) return _ProfileForm(user: user);
+
+          // konto da, aber kein profil in firestore
+          // - kann passieren, wenn bei der registrierung das speichern des
+          //   profils schiefging
+          // - mit einem tippen wird es aus den daten des kontos angelegt
+          final account = ref.watch(authStateProvider).value;
+          return EmptyState(
+            icon: Icons.person_off_outlined,
+            title: 'Noch kein Profil vorhanden',
+            message: 'Lege dein Profil an, um Termine ausrichten zu können.',
+            actionLabel: 'Profil anlegen',
+            onAction: account == null
+                ? null
+                : () => _createProfileFromAccount(
+                    ref,
+                    uid: account.uid,
+                    email: account.email,
+                    displayName: account.displayName,
+                  ),
+          );
         },
       ),
     );
   }
+
+  /// legt ein profil mit den daten des login-kontos an, adresse noch leer.
+  /// - danach erscheint automatisch das formular, weil das profil live
+  ///   geladen wird
+  Future<void> _createProfileFromAccount(
+    WidgetRef ref, {
+    required String uid,
+    required String? email,
+    required String? displayName,
+  }) {
+    return ref
+        .read(userRepositoryProvider)
+        .updateProfile(
+          uid: uid,
+          email: email ?? '',
+          displayName: displayName ?? '',
+          address: '',
+        );
+  }
 }
 
+/// abmelden; danach springt die app von selbst zum login.
+Future<bool> _signOut(WidgetRef ref) =>
+    ref.read(authControllerProvider.notifier).signOut();
+
+/// formular zum ändern von name und adresse.
+/// - `StatefulWidget`, weil es sich die eingaben und „speichert gerade“
+///   merken muss
 class _ProfileForm extends ConsumerStatefulWidget {
   const _ProfileForm({required this.user});
 
@@ -75,14 +113,21 @@ class _ProfileForm extends ConsumerStatefulWidget {
 
 class _ProfileFormState extends ConsumerState<_ProfileForm> {
   final _formKey = GlobalKey<FormState>();
+
+  // `late`: der startwert kommt aus `widget.user`, und darauf kann man erst
+  // zugreifen, wenn das objekt fertig gebaut ist
   late final _nameController = TextEditingController(
     text: widget.user.displayName,
   );
   late final _addressController = TextEditingController(
     text: widget.user.address,
   );
-  bool _saving = false;
 
+  /// solange gespeichert wird, zeigt der knopf einen ladekreis
+  bool _isSaving = false;
+
+  // controller belegen speicher und müssen freigegeben werden, sobald das
+  // formular verschwindet
   @override
   void dispose() {
     _nameController.dispose();
@@ -90,9 +135,15 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
     super.dispose();
   }
 
+  /// prüft das formular und speichert name und adresse.
+  /// - danach ein kurzer hinweis unten: gespeichert oder fehlgeschlagen
   Future<void> _save() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    setState(() => _saving = true);
+    final isValid = _formKey.currentState?.validate() ?? false;
+    if (!isValid) return;
+
+    setState(() => _isSaving = true);
+    // vor dem `await` holen, danach darf `context` evtl. nicht mehr
+    // benutzt werden
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref
@@ -111,7 +162,8 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
         const SnackBar(content: Text('Speichern fehlgeschlagen.')),
       );
     } finally {
-      if (mounted) setState(() => _saving = false);
+      // knopf wieder freigeben, aber nur, wenn das formular noch da ist
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -125,6 +177,7 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            // kopf: initialen im kreis, name und e-mail
             Card(
               child: ListTile(
                 leading: CircleAvatar(
@@ -138,21 +191,7 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
             ),
             if (!widget.user.hasAddress) ...[
               const SizedBox(height: AppSpacing.md),
-              Card(
-                color: theme.colorScheme.tertiaryContainer,
-                child: ListTile(
-                  leading: Icon(
-                    Icons.info_outline,
-                    color: theme.colorScheme.onTertiaryContainer,
-                  ),
-                  title: Text(
-                    'Ohne Adresse kannst du keinen Spieltermin ausrichten.',
-                    style: TextStyle(
-                      color: theme.colorScheme.onTertiaryContainer,
-                    ),
-                  ),
-                ),
-              ),
+              const _MissingAddressHint(),
             ],
             const SizedBox(height: AppSpacing.lg),
             TextFormField(
@@ -162,7 +201,8 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
                 labelText: 'Anzeigename',
                 prefixIcon: Icon(Icons.person_outline),
               ),
-              validator: (v) => (v == null || v.trim().length < 2)
+              // gleiche regel wie beim registrieren
+              validator: (value) => (value == null || value.trim().length < 2)
                   ? 'Bitte einen Namen mit mindestens 2 Zeichen eingeben.'
                   : null,
             ),
@@ -174,15 +214,16 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
                 labelText: 'Adresse (Straße, PLZ, Ort)',
                 prefixIcon: Icon(Icons.home_outlined),
               ),
-              maxLines: 2,
+              // eine zeile, wächst bei langen adressen auf zwei
               minLines: 1,
+              maxLines: 2,
             ),
             const SizedBox(height: AppSpacing.lg),
             CustomButton(
               key: const Key('profileSaveButton'),
               label: 'Speichern',
               icon: Icons.save_outlined,
-              isLoading: _saving,
+              isLoading: _isSaving,
               onPressed: _save,
             ),
             const SizedBox(height: AppSpacing.md),
@@ -190,10 +231,33 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
               label: 'Abmelden',
               icon: Icons.logout,
               outlined: true,
-              onPressed: () =>
-                  ref.read(authControllerProvider.notifier).signOut(),
+              onPressed: () => _signOut(ref),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// farbiger hinweis, solange keine adresse eingetragen ist.
+/// - ohne adresse kann man keinen termin ansetzen, weil niemand wüsste,
+///   wohin
+/// - eigene farbe (`tertiary`), damit er sich vom rest abhebt, aber nicht
+///   wie ein fehler (rot) wirkt
+class _MissingAddressHint extends StatelessWidget {
+  const _MissingAddressHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: scheme.tertiaryContainer,
+      child: ListTile(
+        leading: Icon(Icons.info_outline, color: scheme.onTertiaryContainer),
+        title: Text(
+          'Ohne Adresse kannst du keinen Spieltermin ausrichten.',
+          style: TextStyle(color: scheme.onTertiaryContainer),
         ),
       ),
     );
