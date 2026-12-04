@@ -2,7 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_spacing.dart';
 
-/// Einheitlicher Leerzustand mit optionaler Aktion.
+/// (Enrico) einheitliche anzeige, wenn es (noch) nichts zu zeigen gibt,
+/// z. b. „noch kein termin“.
+/// - großes symbol, überschrift, optional erklärung und ein knopf
+/// - ein leerer screen würde wie ein fehler wirken; so weiß man, warum
+///   nichts da ist und was als nächstes zu tun ist
+///
+/// technisch:
+/// - mittig, nur so hoch wie der inhalt (`MainAxisSize.min`)
+/// - knopf nur, wenn [actionLabel] und [onAction] beide gesetzt sind
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
