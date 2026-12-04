@@ -56,4 +56,3 @@ final nextHostProvider = Provider<AsyncValue<UserModel?>>((ref) {
 
   return AsyncData(calculateNextHost(members.value!, pastEvents.value!));
 });
-

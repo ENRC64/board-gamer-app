@@ -196,7 +196,7 @@ class EventRepository {
     await _events.doc(eventId).update({'status': EventStatus.cancelled.name});
   }
 
-    /// Setzt oder löscht die Frist der Spieleabstimmung (nur Gastgeber).
+  /// Setzt oder löscht die Frist der Spieleabstimmung (nur Gastgeber).
   Future<void> updateVotingDeadline({
     required String eventId,
     required DateTime? deadline,

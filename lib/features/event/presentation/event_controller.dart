@@ -70,19 +70,28 @@ class EventController extends AsyncNotifier<void> {
   Future<bool> finish(String eventId) =>
       _changeStatus(eventId, EventStatus.completed);
 
-  Future<bool> cancel(String eventId) =>
-      _runAction(() => _repository.cancelEvent(eventId: eventId, currentUserId: _currentUserId));
-
-  Future<bool> updateVotingDeadline(String eventId, DateTime? deadline) => _runAction(
-    () => _repository.updateVotingDeadline(
+  Future<bool> cancel(String eventId) => _runAction(
+    () => _repository.cancelEvent(
       eventId: eventId,
-      deadline: deadline,
       currentUserId: _currentUserId,
     ),
   );
 
+  Future<bool> updateVotingDeadline(String eventId, DateTime? deadline) =>
+      _runAction(
+        () => _repository.updateVotingDeadline(
+          eventId: eventId,
+          deadline: deadline,
+          currentUserId: _currentUserId,
+        ),
+      );
+
   Future<bool> _changeStatus(String eventId, EventStatus next) => _runAction(
-    () => _repository.updateStatus(eventId: eventId, next: next, currentUserId: _currentUserId),
+    () => _repository.updateStatus(
+      eventId: eventId,
+      next: next,
+      currentUserId: _currentUserId,
+    ),
   );
 
   Future<bool> _runAction(Future<void> Function() action) async {
