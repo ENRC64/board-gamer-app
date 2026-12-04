@@ -12,7 +12,9 @@ import '../../auth/data/auth_repository.dart';
 import '../../event/data/event_failure.dart';
 import '../../profile/data/user_repository.dart';
 import '../domain/game_suggestion_rules.dart';
+import '../data/event_game_link_providers.dart';
 import 'game_suggestion_dialog.dart';
+import 'event_game_link_dialog.dart';
 
 // Spielvorschläge-Bildschirm mit seinen Hilfs-Widgets (Liste, Kopfzeile,
 // Leerhinweis, Eintrag, Avatar).
@@ -97,6 +99,8 @@ class _SuggestionsView extends ConsumerWidget {
             _SuggestionTile(
               suggestion: suggestion,
               isOwn: true,
+              onPropose: () =>
+                  showEventGameLinkDialog(context, suggestion: suggestion),
               onEdit: busy
                   ? null
                   : () => showGameSuggestionDialog(
@@ -115,6 +119,8 @@ class _SuggestionsView extends ConsumerWidget {
             _SuggestionTile(
               suggestion: suggestion,
               isOwn: false,
+              onPropose: () =>
+                  showEventGameLinkDialog(context, suggestion: suggestion),
               authorName: names[suggestion.userId],
             ),
       ],
@@ -206,17 +212,19 @@ class _EmptyHint extends StatelessWidget {
 
 /// Listeneintrag eines Vorschlags mit Titel, Spielerzahl, User-Avatar
 /// und (für eigene Vorschläge) Bearbeiten/Löschen.
-class _SuggestionTile extends StatelessWidget {
+class _SuggestionTile extends ConsumerWidget {
   const _SuggestionTile({
     required this.suggestion,
     required this.isOwn,
     this.authorName,
     this.onEdit,
     this.onDelete,
+    this.onPropose,
   });
 
   final GameSuggestionModel suggestion;
   final bool isOwn;
+  final VoidCallback? onPropose;
 
   /// `null` = kein Profil zu dieser Nutzer-ID gefunden.
   final String? authorName;
@@ -224,7 +232,10 @@ class _SuggestionTile extends StatelessWidget {
   final VoidCallback? onDelete;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final usage = ref.watch(gameSuggestionUsageProvider(suggestion.id));
+    final usageResolved = usage.hasValue && !usage.hasError;
+    final assigned = usage.value?.isAssigned ?? false;
     final players = playerCountLabel(
       suggestion.minPlayers,
       suggestion.maxPlayers,
@@ -242,25 +253,48 @@ class _SuggestionTile extends StatelessWidget {
           if (description.isNotEmpty) Text(description),
         ],
       ),
-      trailing: isOwn
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            key: Key('proposeSuggestion-${suggestion.id}'),
+            onPressed: onPropose,
+            child: const Text('Vorschlagen'),
+          ),
+          if (isOwn)
+            PopupMenuButton<String>(
+              key: Key('suggestionMenu-${suggestion.id}'),
+              tooltip: 'Weitere Aktionen',
+              onSelected: (value) =>
+                  value == 'edit' ? onEdit?.call() : onDelete?.call(),
+              itemBuilder: (context) => [
+                PopupMenuItem(
                   key: Key('editSuggestion-${suggestion.id}'),
-                  tooltip: 'Vorschlag bearbeiten',
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined),
+                  value: 'edit',
+                  enabled: onEdit != null,
+                  child: const ListTile(
+                    leading: Icon(Icons.edit_outlined),
+                    title: Text('Bearbeiten'),
+                  ),
                 ),
-                IconButton(
+                PopupMenuItem(
                   key: Key('deleteSuggestion-${suggestion.id}'),
-                  tooltip: 'Vorschlag löschen',
-                  onPressed: onDelete,
-                  icon: const Icon(Icons.delete_outline),
+                  value: 'delete',
+                  enabled: onDelete != null && usageResolved && !assigned,
+                  child: ListTile(
+                    leading: const Icon(Icons.delete_outline),
+                    title: const Text('Löschen'),
+                    subtitle: assigned
+                        ? const Text('Einem Termin zugeordnet')
+                        : usage.hasError
+                        ? const Text('Zuordnungsstatus nicht verfügbar')
+                        : null,
+                  ),
                 ),
               ],
-            )
-          : null,
+            ),
+        ],
+      ),
     );
   }
 }

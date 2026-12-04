@@ -14,16 +14,12 @@ import 'firestore_converters.dart';
 ///   bedarf als neue kopie erzeugt ([copyWith])
 ///   -> kein teil der app kann einem anderen heimlich daten ändern
 
-/// die drei zustände eines spieleabends, immer in dieser reihenfolge:
-/// geplant -> läuft gerade -> abgeschlossen.
-/// - nur vorwärts: ein beendeter abend wird nicht wieder „laufend“
-///   -> bewertungen und gastgeber-reihenfolge bauen auf abgeschlossenen
-///      abenden auf und dürfen sich nicht mehr ändern
-/// - eine absage ist kein eigener zustand, der termin wird dann gelöscht
+/// Lebenszyklus eines Spieltermins (A-06), einschließlich geplanter Absage.
 enum EventStatus {
   planned,
   active,
-  completed;
+  completed,
+  cancelled;
 
   /// liest den zustand aus dem text in firestore (z. b. `'active'`).
   /// - unbekannter oder fehlender text -> `planned`
@@ -33,11 +29,18 @@ enum EventStatus {
     orElse: () => EventStatus.planned,
   );
 
-  /// darf der termin von diesem zustand nach [next] wechseln?
-  /// - nur genau eine stufe vorwärts
-  /// - `index` = position im enum: planned 0, active 1, completed 2
-  ///   -> erlaubt ist also nur 0 -> 1 und 1 -> 2
-  bool canTransitionTo(EventStatus next) => next.index == index + 1;
+  /// Erlaubt sind geplant → laufend/abgesagt und laufend → abgeschlossen.
+  bool canTransitionTo(EventStatus next) {
+    switch (this) {
+      case EventStatus.planned:
+        return next == EventStatus.active || next == EventStatus.cancelled;
+      case EventStatus.active:
+        return next == EventStatus.completed;
+      case EventStatus.completed:
+      case EventStatus.cancelled:
+        return false;
+    }
+  }
 }
 
 /// ein spieltermin, gespeichert in firestore unter `/events/{id}`.
@@ -84,6 +87,13 @@ class EventModel {
   /// ende der abstimmung über die spiele
   final DateTime? votingDeadline;
 
+  /// Ob das Spiele-Voting zum angegebenen Zeitpunkt noch offen ist.
+  bool isVotingOpenAt(DateTime now) =>
+      votingDeadline == null || now.isBefore(votingDeadline!);
+
+  /// Frist der Essensabstimmung (A-13, US-07, US-08). Standard: 48 h vor
+  /// dem Termin. Die Erinnerung (A-14) liegt 24 h davor und wird daraus
+  /// berechnet, nicht gespeichert.
   /// ende der abstimmung über die essensrichtung
   /// - normalerweise 48 h vor dem termin
   /// - die erinnerung 24 h davor wird daraus berechnet, nicht gespeichert

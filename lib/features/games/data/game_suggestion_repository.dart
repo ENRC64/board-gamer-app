@@ -14,6 +14,18 @@ class GameSuggestionRepository {
   CollectionReference<Map<String, dynamic>> get _suggestions =>
       _db.collection('gameSuggestions');
 
+  Future<bool> _isAssigned(String suggestionId) async {
+    final snapshot = await _db
+        .collection('gameSuggestionUsage')
+        .doc(suggestionId)
+        .get();
+    final rawCount = snapshot.data()?['assignedEventCount'];
+    if (rawCount != null && (rawCount is! int || rawCount < 0)) {
+      throw const EventFailure('Der Zuordnungszähler ist ungültig.');
+    }
+    return (rawCount as int? ?? 0) > 0;
+  }
+
   /// Live-Stream aller Vorschläge: snapshots() liefert bei jeder Änderung
   /// eine neue Liste. Sortiert wird bewusst im Client (siehe _compare).
   Stream<List<GameSuggestionModel>> watch() {
@@ -54,19 +66,21 @@ class GameSuggestionRepository {
     if (rangeError != null) throw EventFailure(rangeError);
   }
 
-  Future<void> _validateSuggestionOwnership(
+  Future<GameSuggestionModel> _validateSuggestionOwnership(
     String suggestionId,
     String userId,
   ) async {
     final snapshot = await _suggestions.doc(suggestionId).get();
-    if (!snapshot.exists) {
+    final data = snapshot.data();
+    if (!snapshot.exists || data == null) {
       throw const EventFailure('Der Vorschlag existiert nicht mehr.');
     }
-    if (snapshot.data()?['userId'] != userId) {
+    if (data['userId'] != userId) {
       throw const EventFailure(
         'Nur eigene Vorschläge können geändert oder gelöscht werden.',
       );
     }
+    return GameSuggestionModel.fromMap(snapshot.id, data);
   }
 
   /// Neue Auto-ID: dieselbe Person darf mehrere Vorschläge erstellen.
@@ -111,7 +125,15 @@ class GameSuggestionRepository {
     final cleanTitle = title.trim();
     _validateContent(cleanTitle, minPlayers, maxPlayers);
     try {
-      await _validateSuggestionOwnership(suggestionId, userId);
+      final existing = await _validateSuggestionOwnership(suggestionId, userId);
+      if (await _isAssigned(suggestionId) &&
+          (existing.title != cleanTitle ||
+              existing.description != description.trim())) {
+        throw const EventFailure(
+          'Das Spiel ist einem Termin zugeordnet. '
+          'Titel und Beschreibung können nicht geändert werden.',
+        );
+      }
       final suggestion = GameSuggestionModel(
         id: suggestionId,
         userId: userId,
@@ -140,6 +162,12 @@ class GameSuggestionRepository {
   }) async {
     try {
       await _validateSuggestionOwnership(suggestionId, userId);
+      if (await _isAssigned(suggestionId)) {
+        throw const EventFailure(
+          'Das Spiel ist einem Termin zugeordnet und kann nicht gelöscht '
+          'werden. Zuerst die Zuordnungen entfernen.',
+        );
+      }
       await _suggestions.doc(suggestionId).delete();
     } on FirebaseException {
       throw const EventFailure(

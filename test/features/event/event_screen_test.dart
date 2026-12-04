@@ -95,7 +95,129 @@ void main() {
       expect(find.text('Geplant'), findsOneWidget);
       // ben ist nicht Gastgeber → keine Host-Aktionen
       expect(find.byKey(const Key('startButton')), findsNothing);
+      expect(find.byKey(const Key('votingHostPanel')), findsNothing);
+      expect(find.byKey(const Key('eventGamesVotingStatus')), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('eventGamesVotingStatus')))
+            .data,
+        'Voting (offen)',
+      );
     });
+
+    testWidgets('Gastgeber sieht Voting-Frist und kann sie sofort schließen', (
+      tester,
+    ) async {
+      final id = await addEvent();
+      await openAs(tester, 'anna');
+
+      await scrollTo(tester, find.byKey(const Key('votingHostPanel')));
+      expect(
+        tester.widget<Text>(find.byKey(const Key('votingTitle'))).data,
+        'Voting (offen)',
+      );
+      await tester.tap(find.byKey(const Key('votingTitle')));
+      await tester.pumpAndSettle();
+      final emptyHint = find.descendant(
+        of: find.byKey(const Key('votingHostPanel')),
+        matching: find.byKey(const Key('votingGamesEmpty')),
+      );
+      expect(emptyHint, findsOneWidget);
+      await db
+          .collection('events')
+          .doc(id)
+          .collection('assignedGameSuggestions')
+          .doc('suggestion-1')
+          .set({
+            'suggestionId': 'suggestion-1',
+            'assignedByUserId': 'anna',
+            'createdAt': Timestamp.fromDate(testNow),
+          });
+      await tester.pumpAndSettle();
+      expect(emptyHint, findsNothing);
+      expect(find.byKey(const Key('setVotingDeadlineButton')), findsOneWidget);
+      expect(find.byKey(const Key('closeVotingButton')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('closeVotingButton')));
+      await tester.pumpAndSettle();
+
+      final updated = await db.collection('events').doc(id).get();
+      expect(updated.data()!['votingDeadline'], Timestamp.fromDate(testNow));
+      expect(
+        tester.widget<Text>(find.byKey(const Key('votingTitle'))).data,
+        'Voting (geschlossen - 20.11.2026 12:00)',
+      );
+      expect(find.byKey(const Key('closeVotingButton')), findsNothing);
+      expect(
+        find.byKey(const Key('clearVotingDeadlineButton')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('clearVotingDeadlineButton')));
+      await tester.pumpAndSettle();
+      expect(
+        (await db.collection('events').doc(id).get())['votingDeadline'],
+        isNull,
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('votingTitle'))).data,
+        'Voting (offen)',
+      );
+    });
+
+    testWidgets('Offenes Voting zeigt die zukünftige Frist im Titel', (
+      tester,
+    ) async {
+      final id = await addEvent();
+      await db.collection('events').doc(id).update({
+        'votingDeadline': Timestamp.fromDate(DateTime(2026, 12, 14, 19, 45)),
+      });
+      await openAs(tester, 'anna');
+
+      await scrollTo(tester, find.byKey(const Key('votingHostPanel')));
+      expect(
+        tester.widget<Text>(find.byKey(const Key('votingTitle'))).data,
+        'Voting (offen - 14.12.2026 19:45)',
+      );
+    });
+
+    testWidgets(
+      'Voting-Frist kann nur bei geplantem Termin aufgehoben werden',
+      (tester) async {
+        final id = await addEvent(status: 'active');
+        await db.collection('events').doc(id).update({
+          'votingDeadline': Timestamp.fromDate(DateTime(2026, 12, 1, 18)),
+        });
+        await openAs(tester, 'anna');
+
+        await scrollTo(tester, find.byKey(const Key('votingHostPanel')));
+        await tester.tap(find.byKey(const Key('votingTitle')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('clearVotingDeadlineButton')),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('closeVotingButton')), findsNothing);
+        expect(
+          tester.widget<Text>(find.byKey(const Key('votingTitle'))).data,
+          'Voting (geschlossen - 01.12.2026 18:00)',
+        );
+      },
+    );
+
+    testWidgets(
+      'Voting ohne Frist ist bei nicht geplantem Termin geschlossen',
+      (tester) async {
+        await addEvent(status: 'active');
+        await openAs(tester, 'anna');
+
+        await scrollTo(tester, find.byKey(const Key('votingHostPanel')));
+        expect(
+          tester.widget<Text>(find.byKey(const Key('votingTitle'))).data,
+          'Voting (geschlossen)',
+        );
+      },
+    );
 
     testWidgets('Gastgeber startet und beendet den Abend', (tester) async {
       final id = await addEvent();
@@ -123,7 +245,9 @@ void main() {
       expect(find.text('Noch kein Termin'), findsOneWidget);
     });
 
-    testWidgets('Gastgeber sagt den Termin ab', (tester) async {
+    testWidgets('Gastgeber sagt Termin ab und Historie bleibt erhalten', (
+      tester,
+    ) async {
       final id = await addEvent();
       await openAs(tester, 'anna');
 
@@ -133,7 +257,9 @@ void main() {
       await tester.tap(find.text('Absagen'));
       await tester.pumpAndSettle();
 
-      expect((await db.collection('events').doc(id).get()).exists, isFalse);
+      final cancelled = await db.collection('events').doc(id).get();
+      expect(cancelled.exists, isTrue);
+      expect(cancelled.data()!['status'], 'cancelled');
       expect(find.text('Termin ansetzen'), findsOneWidget);
     });
   });

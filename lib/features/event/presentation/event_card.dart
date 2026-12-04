@@ -198,6 +198,12 @@ class StatusChip extends StatelessWidget {
         scheme.onSurfaceVariant,
         Icons.check_circle_outline,
       ),
+      EventStatus.cancelled => (
+        'Abgesagt',
+        scheme.errorContainer,
+        scheme.onErrorContainer,
+        Icons.event_busy_outlined,
+      ),
     };
 
     return Chip(

@@ -1,3 +1,4 @@
+import 'package:board_gamer_app/features/event/presentation/event_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,11 +13,14 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_indicator.dart';
 import '../../auth/data/auth_repository.dart';
+import '../../games/data/event_game_link_providers.dart';
+import '../../games/presentation/event_games_section.dart';
 import '../../profile/data/user_repository.dart';
 import '../../status/presentation/status_section.dart';
-import '../data/event_repository.dart';
+import '../domain/event_utils.dart';
+import '../data/event_providers.dart';
 import 'event_card.dart';
-import 'event_controller.dart';
+import 'event_controller_provider.dart';
 
 /// (Enrico) startseite der app: der nächste spieleabend.
 /// - gibt es einen termin: karte mit allen infos, knöpfe für den gastgeber
@@ -88,9 +92,89 @@ class _EventView extends ConsumerWidget {
         if (isHost) ...[
           const SizedBox(height: AppSpacing.md),
           _HostActions(event: event),
+          const SizedBox(height: AppSpacing.md),
+          _VotingHostSection(event: event, now: now),
         ],
         const SizedBox(height: AppSpacing.lg),
+        EventGamesSection(event: event, now: now),
+        const SizedBox(height: AppSpacing.lg),
         StatusSection(event: event),
+      ],
+    );
+  }
+}
+
+/// Frist der Spieleabstimmung; nur für den Gastgeber sichtbar.
+class _VotingHostSection extends ConsumerWidget {
+  const _VotingHostSection({required this.event, required this.now});
+
+  final EventModel event;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(eventControllerProvider.notifier);
+    final isBusy = ref.watch(eventControllerProvider).isLoading;
+    final eventLinks = ref.watch(eventLinksProvider(event.id));
+    final isOpen = isVotingOpen(event, now);
+    final title = votingTitle(event, now);
+
+    final border = Border(
+      top: BorderSide(color: Theme.of(context).dividerColor),
+      bottom: BorderSide(color: Theme.of(context).dividerColor),
+    );
+
+    return ExpansionTile(
+      shape: border,
+      collapsedShape: border,
+      key: const Key('votingHostPanel'),
+      title: Text(title, key: const Key('votingTitle')),
+      childrenPadding: const EdgeInsets.all(AppSpacing.md),
+      children: [
+        if (eventLinks.asData?.value.isEmpty == true)
+          const Text(
+            'Noch keine Spiele für den Termin vorgeschlagen.',
+            key: Key('votingGamesEmpty'),
+          ),
+        OutlinedButton.icon(
+          key: const Key('setVotingDeadlineButton'),
+          onPressed: isBusy
+              ? null
+              : () async {
+                  final deadline = await pickDateTime(
+                    context,
+                    initial: event.votingDeadline,
+                  );
+                  if (deadline != null) {
+                    await controller.updateVotingDeadline(event.id, deadline);
+                  }
+                },
+          icon: const Icon(Icons.edit_calendar_outlined),
+          label: const Text('Abstimmungsende festlegen'),
+        ),
+        if (isOpen && event.status == EventStatus.planned) ...[
+          const SizedBox(height: AppSpacing.sm),
+          OutlinedButton.icon(
+            key: const Key('closeVotingButton'),
+            onPressed: isBusy
+                ? null
+                : () => controller.updateVotingDeadline(event.id, now),
+            icon: const Icon(Icons.lock_outline),
+            label: const Text('Voting jetzt schließen'),
+          ),
+        ],
+        if (event.status == EventStatus.planned &&
+            event.votingDeadline != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          OutlinedButton.icon(
+            key: const Key('clearVotingDeadlineButton'),
+            onPressed: isBusy
+                ? null
+                : () => controller.updateVotingDeadline(event.id, null),
+            icon: const Icon(Icons.lock_open_outlined),
+            label: const Text('Voting-Frist aufheben'),
+          ),
+        ],
       ],
     );
   }
@@ -169,16 +253,20 @@ class _HostActions extends ConsumerWidget {
           key: const Key('cancelButton'),
           // rot, weil absagen für alle folgen hat
           style: TextButton.styleFrom(foregroundColor: scheme.error),
-          onPressed: unlessBusy(
-            () => _confirmThen(
-              context,
-              title: 'Termin absagen?',
-              message: 'Der Termin wird für alle gelöscht.',
-              confirmLabel: 'Absagen',
-              destructive: true,
-              action: () => controller.cancel(event.id),
-            ),
-          ),
+          onPressed: isBusy
+              ? null
+              : () async {
+                  final ok = await confirm(
+                    context,
+                    title: 'Termin absagen?',
+                    message:
+                        'Der Termin wird abgesagt. Zuordnungen bleiben '
+                        'als Historie erhalten.',
+                    confirmLabel: 'Absagen',
+                    destructive: true,
+                  );
+                  if (ok) await controller.cancel(event.id);
+                },
           icon: const Icon(Icons.event_busy_outlined),
           label: const Text('Termin absagen'),
         ),

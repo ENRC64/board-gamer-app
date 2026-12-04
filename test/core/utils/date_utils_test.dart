@@ -11,6 +11,7 @@ void main() {
     expect(AppDate.longDate(d), 'Freitag, 4. Dezember 2026');
     expect(AppDate.time(d), '19:00 Uhr');
     expect(AppDate.short(d), '04.12.2026, 19:00');
+    expect(AppDate.dateTime(d), '04.12.2026 19:00');
   });
 
   test('Countdown', () {

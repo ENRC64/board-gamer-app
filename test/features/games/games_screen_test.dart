@@ -84,7 +84,7 @@ void main() {
     expect(own, lessThan(other));
   });
 
-  testWidgets('nur eigene Vorschläge haben Bearbeiten- und Löschen-Aktionen', (
+  testWidgets('Vorschlagen bei allen, Menü nur bei eigenen Vorschlägen', (
     tester,
   ) async {
     await addSuggestion('ben', 'Azul', 2, 2, 10);
@@ -93,10 +93,14 @@ void main() {
     final ownId = docs.firstWhere((doc) => doc.data()['userId'] == 'ben').id;
     final otherId = docs.firstWhere((doc) => doc.data()['userId'] == 'anna').id;
     await openGames(tester, 'ben');
-    expect(find.byKey(Key('editSuggestion-$ownId')), findsOneWidget);
-    expect(find.byKey(Key('deleteSuggestion-$ownId')), findsOneWidget);
-    expect(find.byKey(Key('editSuggestion-$otherId')), findsNothing);
-    expect(find.byKey(Key('deleteSuggestion-$otherId')), findsNothing);
+    expect(find.byKey(Key('proposeSuggestion-$ownId')), findsOneWidget);
+    expect(find.byKey(Key('proposeSuggestion-$otherId')), findsOneWidget);
+    expect(find.byKey(Key('suggestionMenu-$ownId')), findsOneWidget);
+    expect(find.byKey(Key('suggestionMenu-$otherId')), findsNothing);
+    await tester.tap(find.byKey(Key('suggestionMenu-$ownId')));
+    await tester.pumpAndSettle();
+    expect(find.text('Bearbeiten'), findsOneWidget);
+    expect(find.text('Löschen'), findsOneWidget);
   });
 
   testWidgets('Bearbeiten verwendet vorhandenes Dokument und neue Inhalte', (
@@ -105,6 +109,8 @@ void main() {
     await addSuggestion('ben', 'Azul', 2, 2, 10);
     final original = (await db.collection('gameSuggestions').get()).docs.single;
     await openGames(tester, 'ben');
+    await tester.tap(find.byKey(Key('suggestionMenu-${original.id}')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('editSuggestion-${original.id}')));
     await tester.pumpAndSettle();
     expect(find.text('Spiel bearbeiten'), findsOneWidget);
@@ -138,12 +144,16 @@ void main() {
     await addSuggestion('ben', 'Azul', 2, 2, 10);
     final id = (await db.collection('gameSuggestions').get()).docs.single.id;
     await openGames(tester, 'ben');
+    await tester.tap(find.byKey(Key('suggestionMenu-$id')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('deleteSuggestion-$id')));
     await tester.pumpAndSettle();
     expect(find.text('Spielvorschlag löschen?'), findsOneWidget);
     await tester.tap(find.text('Abbrechen'));
     await tester.pumpAndSettle();
     expect((await db.collection('gameSuggestions').get()).docs, hasLength(1));
+    await tester.tap(find.byKey(Key('suggestionMenu-$id')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('deleteSuggestion-$id')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('confirmDeleteSuggestionButton')));

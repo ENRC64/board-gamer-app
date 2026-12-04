@@ -1,11 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/event_model.dart';
 import '../../../core/models/user_model.dart';
-import '../../../core/providers/firebase_providers.dart';
 import '../../food/domain/food_reminder.dart';
-import '../../profile/data/user_repository.dart';
 import '../domain/host_rotation.dart';
 import 'event_failure.dart';
 
@@ -75,6 +72,18 @@ class EventRepository {
         .map(
           (snapshot) =>
               _toEvents(snapshot)..sort((a, b) => b.date.compareTo(a.date)),
+        );
+  }
+
+  /// Alle geplanten Termine, nach Datum aufsteigend (Zuordnungsdialog).
+  Stream<List<EventModel>> watchPlannedEvents() {
+    return _events
+        .where('status', isEqualTo: EventStatus.planned.name)
+        .snapshots()
+        .map(
+          (query) =>
+              query.docs.map((d) => EventModel.fromMap(d.id, d.data())).toList()
+                ..sort((a, b) => a.date.compareTo(b.date)),
         );
   }
 
@@ -175,17 +184,28 @@ class EventRepository {
     });
   }
 
-  /// sagt einen geplanten termin ab.
-  /// - absagen = löschen: ein abgesagter abend hat nichts mehr zu speichern
+  /// Sagt einen geplanten Termin ab; Zuordnungen bleiben als Historie erhalten.
   /// - nur der gastgeber, nur solange der abend noch nicht begonnen hat
-  Future<void> deleteEvent({
+  Future<void> cancelEvent({
     required String eventId,
     required String currentUserId,
   }) async {
     final event = await _load(eventId);
     _requireHost(event, currentUserId);
     _requirePlanned(event);
-    await _events.doc(eventId).delete();
+    await _events.doc(eventId).update({'status': EventStatus.cancelled.name});
+  }
+
+  /// Setzt oder löscht die Frist der Spieleabstimmung (nur Gastgeber).
+  Future<void> updateVotingDeadline({
+    required String eventId,
+    required DateTime? deadline,
+    required String currentUserId,
+  }) async {
+    final event = await _load(eventId);
+    _requireHost(event, currentUserId);
+    if (deadline == null) _requirePlanned(event);
+    await _events.doc(eventId).update({'votingDeadline': deadline});
   }
 
   // ---------------------------------------------------------------------------
@@ -254,47 +274,47 @@ class EventRepository {
   }
 }
 
-// -----------------------------------------------------------------------------
-// provider: so kommen screens an das repository und an die live-daten
-// -----------------------------------------------------------------------------
+// // -----------------------------------------------------------------------------
+// // provider: so kommen screens an das repository und an die live-daten
+// // -----------------------------------------------------------------------------
 
-final eventRepositoryProvider = Provider<EventRepository>(
-  (ref) => EventRepository(ref.watch(firestoreProvider)),
-);
+// final eventRepositoryProvider = Provider<EventRepository>(
+//   (ref) => EventRepository(ref.watch(firestoreProvider)),
+// );
 
-/// der nächste termin, live.
-final nextEventProvider = StreamProvider<EventModel?>(
-  (ref) => ref.watch(eventRepositoryProvider).watchNextEvent(),
-);
+// /// der nächste termin, live.
+// final nextEventProvider = StreamProvider<EventModel?>(
+//   (ref) => ref.watch(eventRepositoryProvider).watchNextEvent(),
+// );
 
-/// abgeschlossene termine, live.
-final pastEventsProvider = StreamProvider<List<EventModel>>(
-  (ref) => ref.watch(eventRepositoryProvider).watchPastEvents(),
-);
+// /// abgeschlossene termine, live.
+// final pastEventsProvider = StreamProvider<List<EventModel>>(
+//   (ref) => ref.watch(eventRepositoryProvider).watchPastEvents(),
+// );
 
-/// wer laut reihenfolge den nächsten termin ausrichtet.
-/// - die startseite zeigt damit „als nächstes lädt … ein“
-///
-/// braucht zwei live-quellen: mitglieder und abgeschlossene termine.
-/// jede davon kann gerade laden, einen fehler haben oder fertig sein.
-/// daraus wird ein gemeinsamer zustand:
-/// - eine quelle hat einen fehler -> fehler weitergeben
-/// - eine quelle lädt noch -> „lädt“
-/// - beide fertig -> gastgeber berechnen
-///
-/// das `!` heißt „ist hier sicher nicht null“: wer `hasError` ist, hat
-/// auch einen fehler und einen stacktrace.
-final nextHostProvider = Provider<AsyncValue<UserModel?>>((ref) {
-  final members = ref.watch(allUsersProvider);
-  final pastEvents = ref.watch(pastEventsProvider);
+// /// wer laut reihenfolge den nächsten termin ausrichtet.
+// /// - die startseite zeigt damit „als nächstes lädt … ein“
+// ///
+// /// braucht zwei live-quellen: mitglieder und abgeschlossene termine.
+// /// jede davon kann gerade laden, einen fehler haben oder fertig sein.
+// /// daraus wird ein gemeinsamer zustand:
+// /// - eine quelle hat einen fehler -> fehler weitergeben
+// /// - eine quelle lädt noch -> „lädt“
+// /// - beide fertig -> gastgeber berechnen
+// ///
+// /// das `!` heißt „ist hier sicher nicht null“: wer `hasError` ist, hat
+// /// auch einen fehler und einen stacktrace.
+// final nextHostProvider = Provider<AsyncValue<UserModel?>>((ref) {
+//   final members = ref.watch(allUsersProvider);
+//   final pastEvents = ref.watch(pastEventsProvider);
 
-  if (members.hasError) {
-    return AsyncError(members.error!, members.stackTrace!);
-  }
-  if (pastEvents.hasError) {
-    return AsyncError(pastEvents.error!, pastEvents.stackTrace!);
-  }
-  if (!members.hasValue || !pastEvents.hasValue) return const AsyncLoading();
+//   if (members.hasError) {
+//     return AsyncError(members.error!, members.stackTrace!);
+//   }
+//   if (pastEvents.hasError) {
+//     return AsyncError(pastEvents.error!, pastEvents.stackTrace!);
+//   }
+//   if (!members.hasValue || !pastEvents.hasValue) return const AsyncLoading();
 
-  return AsyncData(calculateNextHost(members.value!, pastEvents.value!));
-});
+//   return AsyncData(calculateNextHost(members.value!, pastEvents.value!));
+// });

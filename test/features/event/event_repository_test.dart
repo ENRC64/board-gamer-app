@@ -137,14 +137,76 @@ void main() {
         currentUserId: 'anna',
       );
       expect(
-        repo.deleteEvent(eventId: id, currentUserId: 'anna'),
+        repo.cancelEvent(eventId: id, currentUserId: 'anna'),
         failure('geplante'),
       );
     });
 
-    test('Absagen löscht den Termin', () async {
-      await repo.deleteEvent(eventId: id, currentUserId: 'anna');
-      expect((await db.collection('events').doc(id).get()).exists, isFalse);
+    test('Absagen speichert cancelled statt den Termin zu löschen', () async {
+      await repo.cancelEvent(eventId: id, currentUserId: 'anna');
+      final cancelled = await db.collection('events').doc(id).get();
+      expect(cancelled.exists, isTrue);
+      expect(cancelled.data()!['status'], 'cancelled');
+    });
+
+    test('Gastgeber setzt und schließt das Voting mit der Frist', () async {
+      final deadline = DateTime(2026, 12, 1, 18);
+      await repo.updateVotingDeadline(
+        eventId: id,
+        deadline: deadline,
+        currentUserId: 'anna',
+      );
+      var doc = await db.collection('events').doc(id).get();
+      expect(doc.data()!['votingDeadline'], Timestamp.fromDate(deadline));
+
+      await repo.updateVotingDeadline(
+        eventId: id,
+        deadline: now,
+        currentUserId: 'anna',
+      );
+      doc = await db.collection('events').doc(id).get();
+      expect(doc.data()!['votingDeadline'], Timestamp.fromDate(now));
+      expect(doc.data()!['status'], 'planned');
+
+      await repo.updateVotingDeadline(
+        eventId: id,
+        deadline: null,
+        currentUserId: 'anna',
+      );
+      doc = await db.collection('events').doc(id).get();
+      expect(doc.data()!['votingDeadline'], isNull);
+    });
+
+    test('Nicht-Gastgeber kann die Voting-Frist nicht ändern', () {
+      expect(
+        repo.updateVotingDeadline(
+          eventId: id,
+          deadline: now,
+          currentUserId: 'ben',
+        ),
+        failure('Gastgeber'),
+      );
+    });
+
+    test('Voting-Frist kann nach Start nicht mehr aufgehoben werden', () async {
+      await repo.updateVotingDeadline(
+        eventId: id,
+        deadline: now,
+        currentUserId: 'anna',
+      );
+      await repo.updateStatus(
+        eventId: id,
+        next: EventStatus.active,
+        currentUserId: 'anna',
+      );
+      expect(
+        repo.updateVotingDeadline(
+          eventId: id,
+          deadline: null,
+          currentUserId: 'anna',
+        ),
+        failure('geplante'),
+      );
     });
   });
 
@@ -164,6 +226,20 @@ void main() {
         expect(next?.hostId, 'anna');
       },
     );
+
+    test('Absagter Termin ist kein aktueller oder geplanter Termin', () async {
+      final cancelled = await db.collection('events').add({
+        'date': Timestamp.fromDate(future),
+        'hostId': 'anna',
+        'status': 'cancelled',
+      });
+      expect(await repo.watchNextEvent().first, isNull);
+      expect(await repo.watchPlannedEvents().first, isEmpty);
+      expect(
+        (await db.collection('events').doc(cancelled.id).get()).exists,
+        isTrue,
+      );
+    });
 
     test('watchPastEvents sortiert neueste zuerst', () async {
       for (final d in [1, 20, 10]) {

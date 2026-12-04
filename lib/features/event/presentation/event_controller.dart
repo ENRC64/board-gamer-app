@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/event_model.dart';
 import '../../auth/data/auth_repository.dart';
 import '../data/event_failure.dart';
+import '../data/event_providers.dart';
 import '../data/event_repository.dart';
 
 /// (Enrico) führt aus, was nutzer auf der startseite mit dem termin machen:
@@ -69,39 +70,30 @@ class EventController extends AsyncNotifier<void> {
   Future<bool> finish(String eventId) =>
       _changeStatus(eventId, EventStatus.completed);
 
-  Future<bool> cancel(String eventId) {
-    return _runAction(
-      () => _repository.deleteEvent(
-        eventId: eventId,
-        currentUserId: _currentUserId,
-      ),
-    );
-  }
+  Future<bool> cancel(String eventId) => _runAction(
+    () => _repository.cancelEvent(
+      eventId: eventId,
+      currentUserId: _currentUserId,
+    ),
+  );
 
-  // ---------------------------------------------------------------------------
-  // hilfsfunktionen
-  // ---------------------------------------------------------------------------
+  Future<bool> updateVotingDeadline(String eventId, DateTime? deadline) =>
+      _runAction(
+        () => _repository.updateVotingDeadline(
+          eventId: eventId,
+          deadline: deadline,
+          currentUserId: _currentUserId,
+        ),
+      );
 
-  Future<bool> _changeStatus(String eventId, EventStatus next) {
-    return _runAction(
-      () => _repository.updateStatus(
-        eventId: eventId,
-        next: next,
-        currentUserId: _currentUserId,
-      ),
-    );
-  }
+  Future<bool> _changeStatus(String eventId, EventStatus next) => _runAction(
+    () => _repository.updateStatus(
+      eventId: eventId,
+      next: next,
+      currentUserId: _currentUserId,
+    ),
+  );
 
-  /// führt [action] aus und hält den zustand dabei aktuell.
-  /// 1. zustand auf „lädt“ -> der screen sperrt die knöpfe
-  /// 2. aktion ausführen
-  ///    - `AsyncValue.guard` fängt jeden fehler ab und macht daraus einen
-  ///      fehler-zustand -> kein `try`/`catch` nötig, kein absturz
-  ///    - auch der fehler aus [_currentUserId] landet hier, weil die uid erst
-  ///      innerhalb der aktion gelesen wird
-  /// 3. ergebnis als neuen zustand setzen -> „fertig“ oder „fehler“
-  ///    - `ref.mounted`: ist der controller inzwischen weg (z. b. abgemeldet),
-  ///      darf er keinen zustand mehr setzen
   Future<bool> _runAction(Future<void> Function() action) async {
     state = const AsyncLoading();
     final result = await AsyncValue.guard(action);
@@ -109,7 +101,3 @@ class EventController extends AsyncNotifier<void> {
     return !result.hasError;
   }
 }
-
-final eventControllerProvider = AsyncNotifierProvider<EventController, void>(
-  EventController.new,
-);

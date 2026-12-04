@@ -29,6 +29,11 @@ abstract final class AppDate {
   static String short(DateTime date) =>
       DateFormat('dd.MM.y, HH:mm', _locale).format(date);
 
+  /// z. B. „04.12.2026 19:00“
+  static String dateTime(DateTime d) =>
+      DateFormat('dd.MM.yyyy HH:mm', _locale).format(d);
+
+  /// Countdown bis [target] als Text, z. B. „in 3 Tagen und 4 Stunden“.
   /// wie lange noch bis [target], z. b. „in 3 tagen und 4 stunden“.
   /// - nur die zwei größten einheiten -> genau genug, aber kurz lesbar
   ///   („in 3 tagen, 4 stunden und 12 minuten“ wäre unnötig lang)
