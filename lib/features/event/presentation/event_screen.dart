@@ -1,3 +1,4 @@
+import 'package:board_gamer_app/features/event/presentation/event_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -113,7 +114,7 @@ class _VotingHostSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.read(eventControllerProvider.notifier);
-    final busy = ref.watch(eventControllerProvider).isLoading;
+    final isBusy = ref.watch(eventControllerProvider).isLoading;
     final eventLinks = ref.watch(eventLinksProvider(event.id));
     final isOpen = isVotingOpen(event, now);
     final title = votingTitle(event, now);
@@ -137,7 +138,7 @@ class _VotingHostSection extends ConsumerWidget {
           ),
         OutlinedButton.icon(
           key: const Key('setVotingDeadlineButton'),
-          onPressed: busy
+          onPressed: isBusy
               ? null
               : () async {
                   final deadline = await pickDateTime(
@@ -155,7 +156,7 @@ class _VotingHostSection extends ConsumerWidget {
           const SizedBox(height: AppSpacing.sm),
           OutlinedButton.icon(
             key: const Key('closeVotingButton'),
-            onPressed: busy
+            onPressed: isBusy
                 ? null
                 : () => controller.updateVotingDeadline(event.id, now),
             icon: const Icon(Icons.lock_outline),
@@ -167,83 +168,7 @@ class _VotingHostSection extends ConsumerWidget {
           const SizedBox(height: AppSpacing.sm),
           OutlinedButton.icon(
             key: const Key('clearVotingDeadlineButton'),
-            onPressed: busy
-                ? null
-                : () => controller.updateVotingDeadline(event.id, null),
-            icon: const Icon(Icons.lock_open_outlined),
-            label: const Text('Voting-Frist aufheben'),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// Frist der Spieleabstimmung; nur für den Gastgeber sichtbar.
-class _VotingHostSection extends ConsumerWidget {
-  const _VotingHostSection({required this.event, required this.now});
-
-  final EventModel event;
-  final DateTime now;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final controller = ref.read(eventControllerProvider.notifier);
-    final busy = ref.watch(eventControllerProvider).isLoading;
-    final eventLinks = ref.watch(eventLinksProvider(event.id));
-    final isOpen = isVotingOpen(event, now);
-    final title = votingTitle(event, now);
-
-    final border = Border(
-      top: BorderSide(color: Theme.of(context).dividerColor),
-      bottom: BorderSide(color: Theme.of(context).dividerColor),
-    );
-
-    return ExpansionTile(
-      shape: border,
-      collapsedShape: border,
-      key: const Key('votingHostPanel'),
-      title: Text(title, key: const Key('votingTitle')),
-      childrenPadding: const EdgeInsets.all(AppSpacing.md),
-      children: [
-        if (eventLinks.asData?.value.isEmpty == true)
-          const Text(
-            'Noch keine Spiele für den Termin vorgeschlagen.',
-            key: Key('votingGamesEmpty'),
-          ),
-        OutlinedButton.icon(
-          key: const Key('setVotingDeadlineButton'),
-          onPressed: busy
-              ? null
-              : () async {
-                  final deadline = await pickDateTime(
-                    context,
-                    initial: event.votingDeadline,
-                  );
-                  if (deadline != null) {
-                    await controller.updateVotingDeadline(event.id, deadline);
-                  }
-                },
-          icon: const Icon(Icons.edit_calendar_outlined),
-          label: const Text('Abstimmungsende festlegen'),
-        ),
-        if (isOpen && event.status == EventStatus.planned) ...[
-          const SizedBox(height: AppSpacing.sm),
-          OutlinedButton.icon(
-            key: const Key('closeVotingButton'),
-            onPressed: busy
-                ? null
-                : () => controller.updateVotingDeadline(event.id, now),
-            icon: const Icon(Icons.lock_outline),
-            label: const Text('Voting jetzt schließen'),
-          ),
-        ],
-        if (event.status == EventStatus.planned &&
-            event.votingDeadline != null) ...[
-          const SizedBox(height: AppSpacing.sm),
-          OutlinedButton.icon(
-            key: const Key('clearVotingDeadlineButton'),
-            onPressed: busy
+            onPressed: isBusy
                 ? null
                 : () => controller.updateVotingDeadline(event.id, null),
             icon: const Icon(Icons.lock_open_outlined),
@@ -328,7 +253,7 @@ class _HostActions extends ConsumerWidget {
           key: const Key('cancelButton'),
           // rot, weil absagen für alle folgen hat
           style: TextButton.styleFrom(foregroundColor: scheme.error),
-          onPressed: busy
+          onPressed: isBusy
               ? null
               : () async {
                   final ok = await confirm(

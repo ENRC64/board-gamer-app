@@ -71,21 +71,21 @@ class EventController extends AsyncNotifier<void> {
       _changeStatus(eventId, EventStatus.completed);
 
   Future<bool> cancel(String eventId) =>
-      _run(() => _repo.cancelEvent(eventId: eventId, currentUserId: _uid));
+      _runAction(() => _repository.cancelEvent(eventId: eventId, currentUserId: _currentUserId));
 
-  Future<bool> updateVotingDeadline(String eventId, DateTime? deadline) => _run(
-    () => _repo.updateVotingDeadline(
+  Future<bool> updateVotingDeadline(String eventId, DateTime? deadline) => _runAction(
+    () => _repository.updateVotingDeadline(
       eventId: eventId,
       deadline: deadline,
-      currentUserId: _uid,
+      currentUserId: _currentUserId,
     ),
   );
 
-  Future<bool> _status(String eventId, EventStatus next) => _run(
-    () => _repo.updateStatus(eventId: eventId, next: next, currentUserId: _uid),
+  Future<bool> _changeStatus(String eventId, EventStatus next) => _runAction(
+    () => _repository.updateStatus(eventId: eventId, next: next, currentUserId: _currentUserId),
   );
 
-  Future<bool> _run(Future<void> Function() action) async {
+  Future<bool> _runAction(Future<void> Function() action) async {
     state = const AsyncLoading();
     final result = await AsyncValue.guard(action);
     if (ref.mounted) state = result;
