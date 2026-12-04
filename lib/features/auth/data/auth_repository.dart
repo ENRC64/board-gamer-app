@@ -6,7 +6,7 @@ import '../../../core/providers/firebase_providers.dart';
 import 'auth_failure.dart';
 
 /// (Enrico) anmelden, registrieren und abmelden.
-/// - nur wer in der spielgruppe ein konto hat, sieht termine und meldungen
+/// - nur wer ein konto hat, sieht termien und meldungen
 /// - wer sich registriert, wird automatisch mitglied der gruppe und kommt
 ///   in die gastgeber-reihenfolge
 ///
