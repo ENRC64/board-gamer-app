@@ -316,4 +316,34 @@ void main() {
       expect(msgs.docs.single['text'], 'Bringe Chips mit');
     });
   });
+
+  group('Verlauf', () {
+    testWidgets('Button öffnet Verlauf mit abgeschlossenen Terminen', (
+      tester,
+    ) async {
+      await db.collection('events').add({
+        'date': Timestamp.fromDate(DateTime(2026, 11, 20, 19)),
+        'hostId': 'ben',
+        'hostName': 'BEN',
+        'address': 'Weg 1',
+        'status': 'completed',
+      });
+      await openAs(tester, 'anna');
+
+      expect(find.byIcon(Icons.calendar_month), findsOneWidget);
+      await tester.tap(find.byKey(const Key('historyButton')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('historyList')), findsOneWidget);
+      expect(find.text('Freitag, 20. November 2026'), findsOneWidget);
+      expect(find.text('Abgeschlossen'), findsOneWidget);
+    });
+
+    testWidgets('Leerer Verlauf zeigt Hinweis', (tester) async {
+      await openAs(tester, 'anna');
+      await tester.tap(find.byKey(const Key('historyButton')));
+      await tester.pumpAndSettle();
+      expect(find.text('Noch keine abgeschlossenen Abende'), findsOneWidget);
+    });
+  });
 }
