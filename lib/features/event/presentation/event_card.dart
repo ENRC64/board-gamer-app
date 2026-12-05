@@ -49,7 +49,31 @@ class EventCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            StatusChip(status: event.status),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: StatusChip(status: event.status)),
+                if (event.status == EventStatus.completed) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  OutlinedButton.icon(
+                    key: const Key('ratingButton'),
+                    // Gastgeber:innen (hosts) bewerten den eigenen Abend nicht
+                    onPressed: isHost ? null : () {},
+                    icon: const Icon(Icons.star_outline, size: 16),
+                    label: const Text('Bewertung'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: Theme.of(context).textTheme.labelMedium,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
             const SizedBox(height: AppSpacing.md),
 
             // wann

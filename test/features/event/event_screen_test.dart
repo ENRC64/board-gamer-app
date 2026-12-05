@@ -1,3 +1,5 @@
+import 'package:board_gamer_app/core/models/event_model.dart';
+import 'package:board_gamer_app/features/event/presentation/event_card.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
@@ -315,6 +317,76 @@ void main() {
           .get();
       expect(msgs.docs.single['text'], 'Bringe Chips mit');
     });
+  });
+
+  group('Bewertung-Button', () {
+    Future<void> addCompleted() => db.collection('events').add({
+      'date': Timestamp.fromDate(DateTime(2026, 11, 20, 19)),
+      'hostId': 'ben',
+      'hostName': 'BEN',
+      'address': 'Weg 1',
+      'status': 'completed',
+    });
+
+    Future<void> openHistory(WidgetTester tester, String uid) async {
+      await openAs(tester, uid);
+      await tester.tap(find.byKey(const Key('historyButton')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Spieler:in: aktiv, in der Zeile des Status-Tags', (
+      tester,
+    ) async {
+      await addCompleted();
+      await openHistory(tester, 'anna');
+      final button = tester.widget<OutlinedButton>(
+        find.byKey(const Key('ratingButton')),
+      );
+      expect(button.onPressed, isNotNull);
+      expect(find.text('Bewertung'), findsOneWidget);
+      final chipY = tester.getCenter(find.text('Abgeschlossen')).dy;
+      final buttonY = tester.getCenter(find.text('Bewertung')).dy;
+      expect((chipY - buttonY).abs(), lessThan(4));
+      expect(
+        tester.getTopRight(find.byKey(const Key('ratingButton'))).dx,
+        greaterThan(tester.getTopRight(find.text('Abgeschlossen')).dx),
+      );
+    });
+
+    testWidgets('Gastgeber:in: deaktiviert', (tester) async {
+      await addCompleted();
+      await openHistory(tester, 'ben');
+      final button = tester.widget<OutlinedButton>(
+        find.byKey(const Key('ratingButton')),
+      );
+      expect(button.onPressed, isNull);
+    });
+
+    for (final status in EventStatus.values.where(
+      (s) => s != EventStatus.completed,
+    )) {
+      testWidgets('Status ${status.name}: kein Button', (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: EventCard(
+                event: EventModel(
+                  id: 'e1',
+                  date: DateTime(2026, 12, 4, 19),
+                  hostId: 'anna',
+                  hostName: 'ANNA',
+                  address: 'Weg 1',
+                  status: status,
+                ),
+                now: DateTime(2026, 12, 1),
+                isHost: false,
+              ),
+            ),
+          ),
+        );
+        expect(find.byKey(const Key('ratingButton')), findsNothing);
+      });
+    }
   });
 
   group('Verlauf', () {
