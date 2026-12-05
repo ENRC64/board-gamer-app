@@ -1,0 +1,72 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../helpers/pump_app.dart';
+
+void main() {
+  late FakeFirebaseFirestore db;
+
+  setUp(() async {
+    db = FakeFirebaseFirestore();
+    await db.collection('users').doc('ben').set({
+      'displayName': 'Ben',
+      'email': 'ben@x.de',
+      'address': 'Weg 1',
+      'createdAt': Timestamp.fromDate(DateTime(2026, 11, 1)),
+    });
+  });
+
+  Future<void> saveEvent(DateTime foodDeadline) async {
+    await db.collection('events').add({
+      'date': Timestamp.fromDate(DateTime(2026, 12, 4, 19)),
+      'hostId': 'anna',
+      'hostName': 'Anna',
+      'address': 'Weg 1',
+      'status': 'planned',
+      'foodVotingDeadline': Timestamp.fromDate(foodDeadline),
+    });
+  }
+
+  /// startet die app als ben und wechselt in den bereich „essen“
+  Future<void> openFoodTab(WidgetTester tester) async {
+    await pumpApp(
+      tester,
+      auth: MockFirebaseAuth(
+        signedIn: true,
+        mockUser: MockUser(uid: 'ben', email: 'ben@x.de'),
+      ),
+      firestore: db,
+    );
+    await tester.tap(find.text('Essen').last);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('ohne Termin erscheint der Leerzustand', (tester) async {
+    await openFoodTab(tester);
+    expect(find.text('Noch kein Termin'), findsOneWidget);
+  });
+
+  testWidgets('vor der Frist: offen bis … mit Countdown', (tester) async {
+    // testNow ist der 20.11.2026, 12:00
+    await saveEvent(DateTime(2026, 12, 2, 19));
+    await openFoodTab(tester);
+
+    final text = tester.widget<Text>(find.byKey(const Key('foodDeadlineText')));
+    expect(
+      text.data,
+      'Offen bis 02.12.2026, 19:00 Uhr (in 12 Tagen und 7 Stunden).',
+    );
+  });
+
+  testWidgets('nach der Frist: Abstimmung beendet', (tester) async {
+    await saveEvent(DateTime(2026, 11, 19, 19));
+    await openFoodTab(tester);
+    expect(
+      find.text('Die Abstimmung ist beendet (Frist: 19.11.2026, 19:00 Uhr).'),
+      findsOneWidget,
+    );
+  });
+}
