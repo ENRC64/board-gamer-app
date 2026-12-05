@@ -456,6 +456,7 @@ void main() {
       expect(find.byKey(const Key('ratingOkButton')), findsNothing);
       expect(find.text('Bewertet'), findsOneWidget);
       expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.text('Gesamtbewertung: ★ 4,0 (1)'), findsOneWidget);
       expect(
         tester
             .widget<OutlinedButton>(find.byKey(const Key('ratingButton')))
@@ -464,7 +465,59 @@ void main() {
       );
     });
 
-    testWidgets('Bereits bewertet: „Bewertet“ mit Haken, nicht ausgegraut', (
+    testWidgets('Gesamtbewertung: ohne Bewertungen „–“', (tester) async {
+      await addCompleted();
+      await openHistory(tester, 'anna');
+      expect(find.text('Gesamtbewertung: –'), findsOneWidget);
+    });
+
+    testWidgets('Gesamtbewertung unter dem Status, Tap zeigt Durchschnitte', (
+      tester,
+    ) async {
+      final id = await addCompleted();
+      await db.doc('events/$id/ratingSummary/summary').set({
+        'count': 5,
+        'hostSum': 22,
+        'foodSum': 21,
+        'eveningSum': 22,
+      });
+      await openHistory(tester, 'ben');
+
+      final row = find.byKey(const Key('ratingSummaryRow'));
+      expect(find.text('Gesamtbewertung: ★ 4,3 (5)'), findsOneWidget);
+      // tippbarer Wert fett und in der Primärfarbe
+      final value =
+          (tester
+                          .widget<Text>(find.text('Gesamtbewertung: ★ 4,3 (5)'))
+                          .textSpan!
+                      as TextSpan)
+                  .children!
+                  .single
+              as TextSpan;
+      expect(value.text, '★ 4,3 (5)');
+      expect(value.style!.fontWeight, FontWeight.bold);
+      expect(
+        value.style!.color,
+        Theme.of(tester.element(row)).colorScheme.primary,
+      );
+      expect(
+        tester.getTopLeft(row).dy,
+        greaterThan(tester.getBottomLeft(find.text('Abgeschlossen')).dy),
+      );
+
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      String average(String key) =>
+          tester.widget<Text>(find.byKey(Key('average-$key'))).data!;
+      expect(average('host'), '4,4');
+      expect(average('food'), '4,2');
+      expect(average('evening'), '4,4');
+
+      await tapKey(tester, 'ratingSummaryCloseButton');
+      expect(find.byKey(const Key('average-host')), findsNothing);
+    });
+
+    testWidgets('Bereits bewertet: „Bewertet“ mit Haken, deaktiviert', (
       tester,
     ) async {
       final id = await addCompleted();
@@ -482,13 +535,6 @@ void main() {
       expect(find.text('Bewertet'), findsOneWidget);
       expect(find.text('Bewertung'), findsNothing);
       expect(find.byIcon(Icons.check), findsOneWidget);
-      final primary = Theme.of(
-        tester.element(find.byKey(const Key('ratingButton'))),
-      ).colorScheme.primary;
-      expect(
-        button.style!.foregroundColor!.resolve({WidgetState.disabled}),
-        primary,
-      );
     });
 
     testWidgets('Spieler:in: aktiv, in der Zeile des Status-Tags', (
@@ -545,6 +591,7 @@ void main() {
           ),
         );
         expect(find.byKey(const Key('ratingButton')), findsNothing);
+        expect(find.byKey(const Key('ratingSummaryRow')), findsNothing);
       });
     }
   });

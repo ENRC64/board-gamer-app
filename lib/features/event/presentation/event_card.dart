@@ -3,10 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/models/event_model.dart';
+import '../../../core/models/rating_summary_model.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/date_utils.dart';
 import '../data/rating_providers.dart';
 import 'rating_dialog.dart';
+import 'rating_summary_dialog.dart';
 
 /// (Enrico) karte auf der startseite mit allem, was man zum nächsten
 /// spieleabend wissen muss.
@@ -62,6 +64,10 @@ class EventCard extends StatelessWidget {
                 ],
               ],
             ),
+            if (event.status == EventStatus.completed) ...[
+              const SizedBox(height: AppSpacing.xs),
+              _RatingSummaryRow(eventId: event.id),
+            ],
             const SizedBox(height: AppSpacing.md),
 
             // wann
@@ -146,7 +152,6 @@ class _RatingButton extends ConsumerWidget {
     final hasRated = ref.watch(hasRatedProvider(event.id)).value;
     final alreadyRated = !isHost && hasRated == true;
     final enabled = !isHost && hasRated == false;
-    final primary = Theme.of(context).colorScheme.primary;
 
     return OutlinedButton.icon(
       key: const Key('ratingButton'),
@@ -159,10 +164,59 @@ class _RatingButton extends ConsumerWidget {
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         textStyle: Theme.of(context).textTheme.labelMedium,
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-        // // „Bewertet“ bleibt auch deaktiviert in der Primärfarbe (nicht grau)
-        // disabledForegroundColor: alreadyRated ? primary : null,
-        // disabledIconColor: alreadyRated ? primary : null,
-        // side: alreadyRated ? BorderSide(color: primary) : null,
+      ),
+    );
+  }
+}
+
+/// Zeile „Gesamtbewertung: ★ 4,3 (5)“ unter dem Status (nur bei
+/// abgeschlossenen Terminen).
+/// - Durchschnitt aller Kategorien, in Klammern die Anzahl der Bewertungen
+/// - ohne Bewertungen „Gesamtbewertung: –“
+/// - antippen öffnet den Dialog mit den Durchschnitten je Kategorie
+class _RatingSummaryRow extends ConsumerWidget {
+  const _RatingSummaryRow({required this.eventId});
+
+  final String eventId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final summary =
+        ref.watch(ratingSummaryProvider(eventId)).value ??
+        RatingSummaryModel.empty;
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final text = summary.count > 0
+        ? '★ ${RatingSummaryModel.format(summary.overallAverage)} '
+              '(${summary.count})'
+        : '–';
+
+    return InkWell(
+      key: const Key('ratingSummaryRow'),
+      onTap: () => showRatingSummaryDialog(context, eventId),
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+        child: Text.rich(
+          // Label klein und normal; der Wert fett, größer und in der
+          // Primärfarbe, damit erkennbar ist, dass man tippen kann
+          TextSpan(
+            text: 'Gesamtbewertung: ',
+            children: [
+              TextSpan(
+                text: text,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: (style?.fontSize ?? 12) + 2,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ],
+          ),
+          style: style,
+        ),
       ),
     );
   }

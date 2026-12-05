@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../../core/models/event_model.dart';
+import '../../../core/models/firestore_converters.dart';
 import '../../../core/models/rating_model.dart';
+import '../../../core/models/rating_summary_model.dart';
 import 'event_failure.dart';
 
 /// Alles rund um Bewertungen abgeschlossener Spieleabende.
@@ -26,6 +28,13 @@ class RatingRepository {
       .doc(eventId)
       .collection('ratings')
       .doc(userId);
+
+  DocumentReference<Map<String, dynamic>> _summaryDoc(String eventId) =>
+      _firestore
+          .collection('events')
+          .doc(eventId)
+          .collection('ratingSummary')
+          .doc(RatingSummaryModel.docId);
 
   /// hat dieser Nutzer den Termin bereits bewertet? Live.
   Stream<bool> watchHasRated(String eventId, String userId) {
@@ -63,18 +72,43 @@ class RatingRepository {
       throw const EventFailure('Den eigenen Abend kannst du nicht bewerten.');
     }
 
-    final doc = _ratingDoc(event.id, reviewerId);
-    if ((await doc.get()).exists) {
+    final ratingDoc = _ratingDoc(event.id, reviewerId);
+    if ((await ratingDoc.get()).exists) {
       throw const EventFailure('Du hast diesen Abend schon bewertet.');
     }
 
+    final now = _now();
     final rating = RatingModel(
       hostRating: hostRating,
       foodRating: foodRating,
       eveningRating: eveningRating,
       reviewerId: reviewerId,
-      createdAt: _now(),
+      createdAt: now,
     );
-    await doc.set(rating.toMap());
+
+    // Bewertung und Zusammenfassung in einem Batch (atomar) schreiben
+    // - `increment` addiert auf dem Server: gleichzeitige Bewertungen
+    //   überschreiben sich nicht gegenseitig
+    // - `merge`: legt die Zusammenfassung bei der ersten Bewertung an
+    final batch = _firestore.batch()
+      ..set(ratingDoc, rating.toMap())
+      ..set(_summaryDoc(event.id), {
+        'count': FieldValue.increment(1),
+        'hostSum': FieldValue.increment(hostRating),
+        'foodSum': FieldValue.increment(foodRating),
+        'eveningSum': FieldValue.increment(eveningRating),
+        'updatedAt': dateToFirestore(now),
+      }, SetOptions(merge: true));
+    await batch.commit();
+  }
+
+  /// Zusammenfassung aller Bewertungen des Termins. Live; ohne Bewertungen
+  /// [RatingSummaryModel.empty].
+  Stream<RatingSummaryModel> watchRatingSummary(String eventId) {
+    return _summaryDoc(eventId).snapshots().map(
+      (doc) => doc.exists
+          ? RatingSummaryModel.fromMap(doc.data()!)
+          : RatingSummaryModel.empty,
+    );
   }
 }

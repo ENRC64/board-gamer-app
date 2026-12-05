@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/models/rating_summary_model.dart';
 import '../../../core/providers/firebase_providers.dart';
 import '../../auth/data/auth_repository.dart';
 import 'rating_repository.dart';
@@ -16,3 +17,10 @@ final hasRatedProvider = StreamProvider.family<bool, String>((ref, eventId) {
   if (uid == null) return Stream.value(false);
   return ref.watch(ratingRepositoryProvider).watchHasRated(eventId, uid);
 });
+
+/// anonyme Zusammenfassung (Anzahl, Durchschnitte) der Bewertungen eines
+/// Termins. Live; `family` = eine Instanz je Termin-ID.
+final ratingSummaryProvider = StreamProvider.family<RatingSummaryModel, String>(
+  (ref, eventId) =>
+      ref.watch(ratingRepositoryProvider).watchRatingSummary(eventId),
+);

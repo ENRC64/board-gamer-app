@@ -9,7 +9,7 @@ import '../data/rating_providers.dart';
 
 /// Dialog-Buttons ohne die volle Breite aus dem Theme, damit sie in einer
 /// Reihe stehen (rechts der bestätigende Button).
-final _compactButton = ButtonStyle(
+final compactDialogButtonStyle = ButtonStyle(
   minimumSize: WidgetStateProperty.all(const Size(0, 40)),
 );
 
@@ -51,13 +51,13 @@ class _RatingDialogState extends ConsumerState<RatingDialog> {
         actions: [
           TextButton(
             key: const Key('ratingConfirmNo'),
-            style: _compactButton,
+            style: compactDialogButtonStyle,
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Nein'),
           ),
           FilledButton(
             key: const Key('ratingConfirmYes'),
-            style: _compactButton,
+            style: compactDialogButtonStyle,
             onPressed: () => Navigator.of(context).pop(true),
             child: const Text('Ja'),
           ),
@@ -129,13 +129,13 @@ class _RatingDialogState extends ConsumerState<RatingDialog> {
       actions: [
         TextButton(
           key: const Key('ratingCancelButton'),
-          style: _compactButton,
+          style: compactDialogButtonStyle,
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Abbrechen'),
         ),
         FilledButton(
           key: const Key('ratingOkButton'),
-          style: _compactButton,
+          style: compactDialogButtonStyle,
           onPressed: _complete && !_saving ? _confirmAndSubmit : null,
           child: const Text('Ok'),
         ),
