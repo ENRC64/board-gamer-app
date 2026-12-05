@@ -1,9 +1,14 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/models/event_model.dart';
+import '../../../core/models/rating_summary_model.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/date_utils.dart';
+import '../data/rating_providers.dart';
+import 'rating_dialog.dart';
+import 'rating_summary_dialog.dart';
 
 /// (Enrico) karte auf der startseite mit allem, was man zum nächsten
 /// spieleabend wissen muss.
@@ -49,7 +54,20 @@ class EventCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            StatusChip(status: event.status),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: StatusChip(status: event.status)),
+                if (event.status == EventStatus.completed) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  _RatingButton(event: event, isHost: isHost),
+                ],
+              ],
+            ),
+            if (event.status == EventStatus.completed) ...[
+              const SizedBox(height: AppSpacing.xs),
+              _RatingSummaryRow(eventId: event.id),
+            ],
             const SizedBox(height: AppSpacing.md),
 
             // wann
@@ -116,6 +134,91 @@ class EventCard extends StatelessWidget {
         ),
       );
     }
+  }
+}
+
+/// Button „Bewertung“ (nur bei abgeschlossenen Terminen).
+/// - inaktiv für den Gastgeber, wenn schon bewertet wurde und solange noch
+///   unklar ist, ob bewertet wurde (Ladezustand)
+/// - sonst öffnet er den Bewertungsdialog
+class _RatingButton extends ConsumerWidget {
+  const _RatingButton({required this.event, required this.isHost});
+
+  final EventModel event;
+  final bool isHost;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasRated = ref.watch(hasRatedProvider(event.id)).value;
+    final alreadyRated = !isHost && hasRated == true;
+    final enabled = !isHost && hasRated == false;
+
+    return OutlinedButton.icon(
+      key: const Key('ratingButton'),
+      onPressed: enabled ? () => showRatingDialog(context, event) : null,
+      icon: Icon(alreadyRated ? Icons.check : Icons.star_outline, size: 16),
+      label: Text(alreadyRated ? 'Bewertet' : 'Bewertung'),
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        minimumSize: const Size(0, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: Theme.of(context).textTheme.labelMedium,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      ),
+    );
+  }
+}
+
+/// Zeile „Gesamtbewertung: ★ 4,3 (5)“ unter dem Status (nur bei
+/// abgeschlossenen Terminen).
+/// - Durchschnitt aller Kategorien, in Klammern die Anzahl der Bewertungen
+/// - ohne Bewertungen „Gesamtbewertung: –“
+/// - antippen öffnet den Dialog mit den Durchschnitten je Kategorie
+class _RatingSummaryRow extends ConsumerWidget {
+  const _RatingSummaryRow({required this.eventId});
+
+  final String eventId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final summary =
+        ref.watch(ratingSummaryProvider(eventId)).value ??
+        RatingSummaryModel.empty;
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final text = summary.count > 0
+        ? '★ ${RatingSummaryModel.format(summary.overallAverage)} '
+              '(${summary.count})'
+        : '–';
+
+    return InkWell(
+      key: const Key('ratingSummaryRow'),
+      onTap: () => showRatingSummaryDialog(context, eventId),
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+        child: Text.rich(
+          // Label klein und normal; der Wert fett, größer und in der
+          // Primärfarbe, damit erkennbar ist, dass man tippen kann
+          TextSpan(
+            text: 'Gesamtbewertung: ',
+            children: [
+              TextSpan(
+                text: text,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: (style?.fontSize ?? 12) + 2,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ],
+          ),
+          style: style,
+        ),
+      ),
+    );
   }
 }
 

@@ -56,7 +56,20 @@ class EventScreen extends ConsumerWidget {
     final nextEvent = ref.watch(nextEventProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Nächster Termin')),
+      appBar: AppBar(
+        title: const Text('Nächster Termin'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.md),
+            child: ActionChip(
+              key: const Key('historyButton'),
+              avatar: const Icon(Icons.calendar_month, size: 18),
+              label: const Text('Verlauf'),
+              onPressed: () => context.push(AppRoutes.eventHistory),
+            ),
+          ),
+        ],
+      ),
       // `when` behandelt die drei möglichen zustände beim laden
       // - `(_, _)`: fehler und stacktrace werden hier nicht gebraucht
       body: nextEvent.when(
