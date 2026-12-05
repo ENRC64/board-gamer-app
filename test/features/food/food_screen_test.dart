@@ -1,3 +1,4 @@
+import 'package:board_gamer_app/core/models/food_vote_model.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
@@ -59,6 +60,28 @@ void main() {
       text.data,
       'Offen bis 02.12.2026, 19:00 Uhr (in 12 Tagen und 7 Stunden).',
     );
+  });
+
+  testWidgets('zeigt alle Richtungen, die eigene Wahl ist markiert', (
+    tester,
+  ) async {
+    await saveEvent(DateTime(2026, 12, 2, 19));
+    final eventId = (await db.collection('events').get()).docs.single.id;
+    await db
+        .collection('events')
+        .doc(eventId)
+        .collection('foodVotes')
+        .doc('ben')
+        .set({'userId': 'ben', 'category': 'Asiatisch'});
+    await openFoodTab(tester);
+
+    for (final category in FoodVoteModel.categories) {
+      expect(find.text(category), findsOneWidget);
+    }
+    ListTile tileOf(String category) =>
+        tester.widget<ListTile>(find.byKey(Key('foodCategory-$category')));
+    expect(tileOf('Asiatisch').selected, isTrue);
+    expect(tileOf('Italienisch').selected, isFalse);
   });
 
   testWidgets('nach der Frist: Abstimmung beendet', (tester) async {
