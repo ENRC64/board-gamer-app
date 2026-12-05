@@ -454,6 +454,8 @@ void main() {
       expect(doc.data()!['foodRating'], 5);
       expect(doc.data()!['eveningRating'], 3);
       expect(find.byKey(const Key('ratingOkButton')), findsNothing);
+      expect(find.text('Bewertet'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsOneWidget);
       expect(
         tester
             .widget<OutlinedButton>(find.byKey(const Key('ratingButton')))
@@ -462,7 +464,7 @@ void main() {
       );
     });
 
-    testWidgets('Bereits bewertet: Button von Anfang an deaktiviert', (
+    testWidgets('Bereits bewertet: „Bewertet“ mit Haken, nicht ausgegraut', (
       tester,
     ) async {
       final id = await addCompleted();
@@ -473,11 +475,19 @@ void main() {
           .doc('anna')
           .set({'hostRating': 1, 'foodRating': 1, 'eveningRating': 1});
       await openHistory(tester, 'anna');
+      final button = tester.widget<OutlinedButton>(
+        find.byKey(const Key('ratingButton')),
+      );
+      expect(button.onPressed, isNull);
+      expect(find.text('Bewertet'), findsOneWidget);
+      expect(find.text('Bewertung'), findsNothing);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      final primary = Theme.of(
+        tester.element(find.byKey(const Key('ratingButton'))),
+      ).colorScheme.primary;
       expect(
-        tester
-            .widget<OutlinedButton>(find.byKey(const Key('ratingButton')))
-            .onPressed,
-        isNull,
+        button.style!.foregroundColor!.resolve({WidgetState.disabled}),
+        primary,
       );
     });
 
@@ -507,6 +517,9 @@ void main() {
         find.byKey(const Key('ratingButton')),
       );
       expect(button.onPressed, isNull);
+      expect(find.text('Bewertung'), findsOneWidget);
+      expect(find.byIcon(Icons.star_outline), findsOneWidget);
+      expect(find.text('Bewertet'), findsNothing);
     });
 
     for (final status in EventStatus.values.where(

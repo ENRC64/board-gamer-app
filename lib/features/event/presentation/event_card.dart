@@ -144,19 +144,25 @@ class _RatingButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hasRated = ref.watch(hasRatedProvider(event.id)).value;
+    final alreadyRated = !isHost && hasRated == true;
     final enabled = !isHost && hasRated == false;
+    final primary = Theme.of(context).colorScheme.primary;
 
     return OutlinedButton.icon(
       key: const Key('ratingButton'),
       onPressed: enabled ? () => showRatingDialog(context, event) : null,
-      icon: const Icon(Icons.star_outline, size: 16),
-      label: const Text('Bewertung'),
+      icon: Icon(alreadyRated ? Icons.check : Icons.star_outline, size: 16),
+      label: Text(alreadyRated ? 'Bewertet' : 'Bewertung'),
       style: OutlinedButton.styleFrom(
         visualDensity: VisualDensity.compact,
         minimumSize: const Size(0, 32),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         textStyle: Theme.of(context).textTheme.labelMedium,
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        // // „Bewertet“ bleibt auch deaktiviert in der Primärfarbe (nicht grau)
+        // disabledForegroundColor: alreadyRated ? primary : null,
+        // disabledIconColor: alreadyRated ? primary : null,
+        // side: alreadyRated ? BorderSide(color: primary) : null,
       ),
     );
   }
