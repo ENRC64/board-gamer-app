@@ -25,6 +25,7 @@ import '../domain/food_voting.dart';
 /// - [_DeadlineInfo]: frist und ob noch gewählt werden kann
 /// - [_CategoryList]: alle essensrichtungen, die eigene wahl markiert
 /// - [_CategoryTile]: eine zeile davon
+/// - [_VoteDistribution]: zwischenstand aller stimmen als balken
 class FoodScreen extends ConsumerWidget {
   const FoodScreen({super.key});
 
@@ -77,6 +78,8 @@ class _FoodVotingView extends ConsumerWidget {
           eventId: event.id,
           canVote: FoodVoting.isOpen(event, now),
         ),
+        const SizedBox(height: AppSpacing.lg),
+        _VoteDistribution(eventId: event.id),
       ],
     );
   }
@@ -241,6 +244,84 @@ class _DeadlineInfo extends StatelessWidget {
         ),
         title: const Text('Essensabstimmung'),
         subtitle: Text(details, key: const Key('foodDeadlineText')),
+      ),
+    );
+  }
+}
+
+/// zwischenstand: wie viele stimmen hat jede richtung?
+/// - ein balken je richtung, die meisten stimmen oben
+/// - alle sehen live, wohin es geht, und können ihre wahl noch anpassen
+class _VoteDistribution extends ConsumerWidget {
+  const _VoteDistribution({required this.eventId});
+
+  final String eventId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    // derselbe provider wie in der auswahlliste
+    // -> firestore wird nur einmal abgefragt, beide widgets teilen die daten
+    final votes = ref.watch(foodVotesProvider(eventId)).value;
+    // lade- und fehlerzustand zeigt schon die auswahlliste darüber
+    if (votes == null) return const SizedBox.shrink();
+
+    final counts = FoodVoting.countVotes(votes);
+    final totalVotes = votes.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Zwischenstand ($totalVotes '
+          '${totalVotes == 1 ? 'Stimme' : 'Stimmen'})',
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (counts.isEmpty)
+          Text(
+            'Noch hat niemand gewählt.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          )
+        else
+          for (final count in counts)
+            _DistributionBar(count: count, totalVotes: totalVotes),
+      ],
+    );
+  }
+}
+
+/// ein balken: name und anzahl darüber, darunter der anteil als balken.
+class _DistributionBar extends StatelessWidget {
+  const _DistributionBar({required this.count, required this.totalVotes});
+
+  final CategoryCount count;
+  final int totalVotes;
+
+  @override
+  Widget build(BuildContext context) {
+    // anteil zwischen 0 und 1, z. b. 2 von 4 stimmen -> 0.5
+    final share = count.votes / totalVotes;
+
+    return Padding(
+      key: Key('foodBar-${count.category}'),
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(count.category)),
+              Text('${count.votes}'),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          // `LinearProgressIndicator` mit festem wert ist ein einfacher
+          // balken; die farben kommen aus dem theme
+          LinearProgressIndicator(value: share),
+        ],
       ),
     );
   }

@@ -1,4 +1,5 @@
 import 'package:board_gamer_app/core/models/event_model.dart';
+import 'package:board_gamer_app/core/models/food_vote_model.dart';
 import 'package:board_gamer_app/features/event/data/event_failure.dart';
 import 'package:board_gamer_app/features/food/data/food_vote_repository.dart';
 import 'package:board_gamer_app/features/food/domain/food_voting.dart';
@@ -42,6 +43,34 @@ void main() {
 
     test('ohne Frist offen, solange der Termin geplant ist', () {
       expect(FoodVoting.isOpen(event(), now), isTrue);
+    });
+  });
+
+  group('FoodVoting.countVotes', () {
+    FoodVoteModel vote(String user, String category) =>
+        FoodVoteModel(userId: user, category: category);
+
+    test('meiste Stimmen zuerst, Richtungen ohne Stimme fehlen', () {
+      final counts = FoodVoting.countVotes([
+        vote('a', 'Italienisch'),
+        vote('b', 'Burger'),
+        vote('c', 'Burger'),
+      ]);
+      expect([for (final c in counts) c.category], ['Burger', 'Italienisch']);
+      expect([for (final c in counts) c.votes], [2, 1]);
+    });
+
+    test('Gleichstand: Reihenfolge wie in der festen Liste', () {
+      final counts = FoodVoting.countVotes([
+        vote('a', 'Burger'),
+        vote('b', 'Griechisch'),
+      ]);
+      expect([for (final c in counts) c.category], ['Griechisch', 'Burger']);
+    });
+
+    test('unbekannte Richtung zählt nicht, keine Stimmen -> leere Liste', () {
+      expect(FoodVoting.countVotes([vote('a', 'Fischbrötchen')]), isEmpty);
+      expect(FoodVoting.countVotes([]), isEmpty);
     });
   });
 

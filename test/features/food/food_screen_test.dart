@@ -76,7 +76,7 @@ void main() {
     await openFoodTab(tester);
 
     for (final category in FoodVoteModel.categories) {
-      expect(find.text(category), findsOneWidget);
+      expect(find.byKey(Key('foodCategory-$category')), findsOneWidget);
     }
     ListTile tileOf(String category) =>
         tester.widget<ListTile>(find.byKey(Key('foodCategory-$category')));
@@ -120,5 +120,26 @@ void main() {
     await tester.tap(find.byKey(const Key('foodCategory-Italienisch')));
     await tester.pumpAndSettle();
     expect(await savedCategoryOfBen(), isNull);
+  });
+
+  testWidgets('Zwischenstand zeigt Balken je Richtung', (tester) async {
+    await saveEvent(DateTime(2026, 12, 2, 19));
+    final event = (await db.collection('events').get()).docs.single;
+    final votes = event.reference.collection('foodVotes');
+    await votes.doc('anna').set({'userId': 'anna', 'category': 'Burger'});
+    await votes.doc('ben').set({'userId': 'ben', 'category': 'Burger'});
+    await votes.doc('cem').set({'userId': 'cem', 'category': 'Indisch'});
+    await openFoodTab(tester);
+
+    expect(find.text('Zwischenstand (3 Stimmen)'), findsOneWidget);
+    expect(find.byKey(const Key('foodBar-Burger')), findsOneWidget);
+    expect(find.byKey(const Key('foodBar-Indisch')), findsOneWidget);
+    expect(find.byKey(const Key('foodBar-Italienisch')), findsNothing);
+  });
+
+  testWidgets('ohne Stimmen: Hinweis statt Balken', (tester) async {
+    await saveEvent(DateTime(2026, 12, 2, 19));
+    await openFoodTab(tester);
+    expect(find.text('Noch hat niemand gewählt.'), findsOneWidget);
   });
 }
