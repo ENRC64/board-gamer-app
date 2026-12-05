@@ -74,6 +74,35 @@ void main() {
     });
   });
 
+  group('FoodVoting.leadingCategories', () {
+    FoodVoteModel vote(String user, String category) =>
+        FoodVoteModel(userId: user, category: category);
+
+    test('klare Mehrheit: genau eine Richtung', () {
+      final leading = FoodVoting.leadingCategories([
+        vote('a', 'Burger'),
+        vote('b', 'Burger'),
+        vote('c', 'Indisch'),
+      ]);
+      expect(leading, ['Burger']);
+    });
+
+    test('Gleichstand: alle Richtungen mit den meisten Stimmen', () {
+      final leading = FoodVoting.leadingCategories([
+        vote('a', 'Burger'),
+        vote('b', 'Indisch'),
+        vote('c', 'Burger'),
+        vote('d', 'Indisch'),
+        vote('e', 'Italienisch'),
+      ]);
+      expect(leading, ['Indisch', 'Burger']);
+    });
+
+    test('keine Stimmen: leere Liste', () {
+      expect(FoodVoting.leadingCategories([]), isEmpty);
+    });
+  });
+
   group('FoodVoteRepository', () {
     late FakeFirebaseFirestore db;
     late FoodVoteRepository repository;

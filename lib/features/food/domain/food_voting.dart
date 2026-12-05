@@ -1,8 +1,8 @@
 import '../../../core/models/event_model.dart';
 import '../../../core/models/food_vote_model.dart';
 
-/// (Enrico) regeln der essensabstimmung: wann darf man noch wählen, und
-/// wie viele stimmen hat jede richtung?
+/// (Enrico) regeln der essensabstimmung: wann darf man noch wählen, wie
+/// viele stimmen hat jede richtung, und welche liegt vorn?
 /// - jedes mitglied wählt eine lieblingsrichtung und kann sie bis zur
 ///   frist ändern
 /// - nach der frist steht das ergebnis fest, dann wird nicht mehr gewählt
@@ -56,6 +56,25 @@ abstract final class FoodVoting {
       return positionOf(a.category).compareTo(positionOf(b.category));
     });
     return counts;
+  }
+
+  /// welche richtung(en) haben die meisten stimmen?
+  /// - genau eine -> klare mehrheit, das ist das ergebnis
+  /// - mehrere -> gleichstand, der gastgeber wählt unter diesen aus
+  /// - keine (leere liste) -> niemand hat gewählt
+  ///
+  /// beispiel: 2× burger, 2× indisch, 1× italienisch
+  ///   -> [burger, indisch] (gleichstand)
+  static List<String> leadingCategories(List<FoodVoteModel> votes) {
+    final counts = countVotes(votes);
+    if (counts.isEmpty) return [];
+
+    // `countVotes` sortiert schon: die erste richtung hat die meisten stimmen
+    final mostVotes = counts.first.votes;
+    return [
+      for (final count in counts)
+        if (count.votes == mostVotes) count.category,
+    ];
   }
 }
 
