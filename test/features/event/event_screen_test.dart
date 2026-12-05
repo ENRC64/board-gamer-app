@@ -320,19 +320,166 @@ void main() {
   });
 
   group('Bewertung-Button', () {
-    Future<void> addCompleted() => db.collection('events').add({
-      'date': Timestamp.fromDate(DateTime(2026, 11, 20, 19)),
-      'hostId': 'ben',
-      'hostName': 'BEN',
-      'address': 'Weg 1',
-      'status': 'completed',
-    });
+    Future<String> addCompleted() async {
+      final doc = await db.collection('events').add({
+        'date': Timestamp.fromDate(DateTime(2026, 11, 20, 19)),
+        'hostId': 'ben',
+        'hostName': 'BEN',
+        'address': 'Weg 1',
+        'status': 'completed',
+      });
+      return doc.id;
+    }
 
     Future<void> openHistory(WidgetTester tester, String uid) async {
       await openAs(tester, uid);
       await tester.tap(find.byKey(const Key('historyButton')));
       await tester.pumpAndSettle();
     }
+
+    Future<void> tapKey(WidgetTester tester, String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openDialogAndRateAll(WidgetTester tester) async {
+      await openHistory(tester, 'anna');
+      await tapKey(tester, 'ratingButton');
+      await tapKey(tester, 'star-host-4');
+      await tapKey(tester, 'star-food-5');
+      await tapKey(tester, 'star-evening-3');
+    }
+
+    bool okEnabled(WidgetTester tester) =>
+        tester
+            .widget<FilledButton>(find.byKey(const Key('ratingOkButton')))
+            .onPressed !=
+        null;
+
+    testWidgets('Dialog: Ok erst aktiv, wenn alle Kategorien Sterne haben', (
+      tester,
+    ) async {
+      await addCompleted();
+      await openHistory(tester, 'anna');
+      await tapKey(tester, 'ratingButton');
+
+      expect(find.text('Gastgeber:in'), findsWidgets);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Essen'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Abend allgemein'), findsOneWidget);
+      expect(okEnabled(tester), isFalse);
+      // Abbrechen und Ok stehen in einer Reihe, Ok rechts
+      final cancel = find.byKey(const Key('ratingCancelButton'));
+      final ok = find.byKey(const Key('ratingOkButton'));
+      expect(
+        (tester.getCenter(cancel).dy - tester.getCenter(ok).dy).abs(),
+        lessThan(2),
+      );
+      expect(tester.getCenter(ok).dx, greaterThan(tester.getCenter(cancel).dx));
+      // Titel mittig im Dialog
+      expect(
+        tester.getCenter(find.text('Bewertung').last).dx,
+        closeTo(tester.getCenter(find.byType(AlertDialog)).dx, 1),
+      );
+      await tapKey(tester, 'star-host-4');
+      await tapKey(tester, 'star-food-5');
+      expect(okEnabled(tester), isFalse);
+      await tapKey(tester, 'star-evening-3');
+      expect(okEnabled(tester), isTrue);
+    });
+
+    testWidgets('Abbrechen verwirft die Eingaben', (tester) async {
+      final id = await addCompleted();
+      await openDialogAndRateAll(tester);
+      await tapKey(tester, 'ratingCancelButton');
+
+      expect(find.text('Bewertung'), findsOneWidget); // nur der Button
+      expect(
+        (await db.collection('events').doc(id).collection('ratings').get())
+            .docs,
+        isEmpty,
+      );
+      // erneut öffnen: Eingaben sind weg
+      await tapKey(tester, 'ratingButton');
+      expect(okEnabled(tester), isFalse);
+    });
+
+    testWidgets('Rückfrage „Nein“ bricht ab, nichts wird gespeichert', (
+      tester,
+    ) async {
+      final id = await addCompleted();
+      await openDialogAndRateAll(tester);
+      await tapKey(tester, 'ratingOkButton');
+      expect(
+        find.text('Soll die Bewertung abgesendet werden?'),
+        findsOneWidget,
+      );
+      final no = find.byKey(const Key('ratingConfirmNo'));
+      final yes = find.byKey(const Key('ratingConfirmYes'));
+      expect(
+        (tester.getCenter(no).dy - tester.getCenter(yes).dy).abs(),
+        lessThan(2),
+      );
+      expect(tester.getCenter(yes).dx, greaterThan(tester.getCenter(no).dx));
+      await tapKey(tester, 'ratingConfirmNo');
+
+      expect(find.byKey(const Key('ratingOkButton')), findsOneWidget);
+      expect(
+        (await db.collection('events').doc(id).collection('ratings').get())
+            .docs,
+        isEmpty,
+      );
+    });
+
+    testWidgets('Rückfrage „Ja“ speichert und deaktiviert den Button', (
+      tester,
+    ) async {
+      final id = await addCompleted();
+      await openDialogAndRateAll(tester);
+      await tapKey(tester, 'ratingOkButton');
+      await tapKey(tester, 'ratingConfirmYes');
+
+      final doc = await db
+          .collection('events')
+          .doc(id)
+          .collection('ratings')
+          .doc('anna')
+          .get();
+      expect(doc.data()!['hostRating'], 4);
+      expect(doc.data()!['foodRating'], 5);
+      expect(doc.data()!['eveningRating'], 3);
+      expect(find.byKey(const Key('ratingOkButton')), findsNothing);
+      expect(
+        tester
+            .widget<OutlinedButton>(find.byKey(const Key('ratingButton')))
+            .onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('Bereits bewertet: Button von Anfang an deaktiviert', (
+      tester,
+    ) async {
+      final id = await addCompleted();
+      await db
+          .collection('events')
+          .doc(id)
+          .collection('ratings')
+          .doc('anna')
+          .set({'hostRating': 1, 'foodRating': 1, 'eveningRating': 1});
+      await openHistory(tester, 'anna');
+      expect(
+        tester
+            .widget<OutlinedButton>(find.byKey(const Key('ratingButton')))
+            .onPressed,
+        isNull,
+      );
+    });
 
     testWidgets('Spieler:in: aktiv, in der Zeile des Status-Tags', (
       tester,

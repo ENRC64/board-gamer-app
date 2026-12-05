@@ -1,9 +1,12 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/models/event_model.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/date_utils.dart';
+import '../data/rating_providers.dart';
+import 'rating_dialog.dart';
 
 /// (Enrico) karte auf der startseite mit allem, was man zum nächsten
 /// spieleabend wissen muss.
@@ -55,22 +58,7 @@ class EventCard extends StatelessWidget {
                 Flexible(child: StatusChip(status: event.status)),
                 if (event.status == EventStatus.completed) ...[
                   const SizedBox(width: AppSpacing.sm),
-                  OutlinedButton.icon(
-                    key: const Key('ratingButton'),
-                    // Gastgeber:innen (hosts) bewerten den eigenen Abend nicht
-                    onPressed: isHost ? null : () {},
-                    icon: const Icon(Icons.star_outline, size: 16),
-                    label: const Text('Bewertung'),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(0, 32),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      textStyle: Theme.of(context).textTheme.labelMedium,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                      ),
-                    ),
-                  ),
+                  _RatingButton(event: event, isHost: isHost),
                 ],
               ],
             ),
@@ -140,6 +128,37 @@ class EventCard extends StatelessWidget {
         ),
       );
     }
+  }
+}
+
+/// Button „Bewertung“ (nur bei abgeschlossenen Terminen).
+/// - inaktiv für den Gastgeber, wenn schon bewertet wurde und solange noch
+///   unklar ist, ob bewertet wurde (Ladezustand)
+/// - sonst öffnet er den Bewertungsdialog
+class _RatingButton extends ConsumerWidget {
+  const _RatingButton({required this.event, required this.isHost});
+
+  final EventModel event;
+  final bool isHost;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hasRated = ref.watch(hasRatedProvider(event.id)).value;
+    final enabled = !isHost && hasRated == false;
+
+    return OutlinedButton.icon(
+      key: const Key('ratingButton'),
+      onPressed: enabled ? () => showRatingDialog(context, event) : null,
+      icon: const Icon(Icons.star_outline, size: 16),
+      label: const Text('Bewertung'),
+      style: OutlinedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        minimumSize: const Size(0, 32),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: Theme.of(context).textTheme.labelMedium,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+      ),
+    );
   }
 }
 

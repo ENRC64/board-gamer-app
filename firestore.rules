@@ -282,19 +282,56 @@ service cloud.firestore {
           && votingOpenNow();
       }
 
+      // Bewertungen: Dokument-ID = Nutzer-ID des Bewertenden. Einmal anlegen,
+      // nie ändern oder löschen; lesen darf nur der Bewertende selbst oder
+      // der Gastgeber des Termins.
+      match /ratings/{userId} {
+        function validRating(data) {
+          return data.keys().hasOnly(
+              ['hostRating', 'foodRating', 'eveningRating', 'reviewerId',
+               'createdAt'])
+            && data.keys().hasAll(
+              ['hostRating', 'foodRating', 'eveningRating', 'reviewerId',
+               'createdAt'])
+            && data.hostRating is int && data.hostRating >= 1
+            && data.hostRating <= 5
+            && data.foodRating is int && data.foodRating >= 1
+            && data.foodRating <= 5
+            && data.eveningRating is int && data.eveningRating >= 1
+            && data.eveningRating <= 5
+            && data.reviewerId == userId
+            && data.createdAt is timestamp;
+        }
+
+        allow read: if isSelf(userId)
+          || (signedIn()
+              && get(/databases/$(database)/documents/events/$(eventId))
+                   .data.hostId == request.auth.uid);
+        allow create: if isSelf(userId)
+          && validRating(request.resource.data)
+          && get(/databases/$(database)/documents/events/$(eventId))
+               .data.status == 'completed'
+          && get(/databases/$(database)/documents/events/$(eventId))
+               .data.hostId != request.auth.uid;
+        allow update, delete: if false;
+      }
+
       // Unterkollektionen (Votes, Reviews, Statusmeldungen, Vorschläge,
       // Bestellungen): Schreiben nur mit eigener Nutzer-ID. Diese Regel ist
-      // wegen additiver Matches explizit von der Spielzuordnung ausgenommen.
+      // wegen additiver Matches explizit von der Spielzuordnung und den
+      // Bewertungen ausgenommen.
       match /{subcollection}/{docId} {
-        allow read: if signedIn();
+        allow read: if signedIn() && subcollection != 'ratings';
         allow create: if subcollection != 'assignedGameSuggestions'
           && subcollection != 'gameVotes'
+          && subcollection != 'ratings'
           && signedIn() && (
           docId == request.auth.uid
           || request.resource.data.userId == request.auth.uid
         );
         allow update, delete: if subcollection != 'assignedGameSuggestions'
           && subcollection != 'gameVotes'
+          && subcollection != 'ratings'
           && signedIn() && (
           docId == request.auth.uid
           || resource.data.userId == request.auth.uid
