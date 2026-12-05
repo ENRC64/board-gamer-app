@@ -84,12 +84,41 @@ void main() {
     expect(tileOf('Italienisch').selected, isFalse);
   });
 
-  testWidgets('nach der Frist: Abstimmung beendet', (tester) async {
+  /// liest bens gespeicherte richtung direkt aus der fake-datenbank
+  Future<String?> savedCategoryOfBen() async {
+    final event = (await db.collection('events').get()).docs.single;
+    final vote = await event.reference.collection('foodVotes').doc('ben').get();
+    return vote.data()?['category'] as String?;
+  }
+
+  testWidgets('antippen speichert die Wahl, erneutes Antippen ändert sie', (
+    tester,
+  ) async {
+    await saveEvent(DateTime(2026, 12, 2, 19));
+    await openFoodTab(tester);
+
+    await tester.tap(find.byKey(const Key('foodCategory-Italienisch')));
+    await tester.pumpAndSettle();
+    expect(await savedCategoryOfBen(), 'Italienisch');
+    expect(find.text('Gewählt: Italienisch'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('foodCategory-Burger')));
+    await tester.pumpAndSettle();
+    expect(await savedCategoryOfBen(), 'Burger');
+  });
+
+  testWidgets('nach der Frist: Abstimmung beendet, Liste gesperrt', (
+    tester,
+  ) async {
     await saveEvent(DateTime(2026, 11, 19, 19));
     await openFoodTab(tester);
     expect(
       find.text('Die Abstimmung ist beendet (Frist: 19.11.2026, 19:00 Uhr).'),
       findsOneWidget,
     );
+
+    await tester.tap(find.byKey(const Key('foodCategory-Italienisch')));
+    await tester.pumpAndSettle();
+    expect(await savedCategoryOfBen(), isNull);
   });
 }

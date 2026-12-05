@@ -5,6 +5,7 @@ import '../../../core/models/event_model.dart';
 import '../../../core/models/food_vote_model.dart';
 import '../../../core/providers/firebase_providers.dart';
 import '../../event/data/event_failure.dart';
+import '../../notifications/food_reminders.dart';
 import '../domain/food_voting.dart';
 
 /// (Enrico) essensabstimmung: stimmen lesen und die eigene stimme abgeben.
@@ -83,8 +84,13 @@ class FoodVoteRepository {
   }
 }
 
+/// - „jetzt“ kommt aus dem [nowProvider]; tests ersetzen ihn durch eine
+///   feste zeit, damit die prüfung „frist schon vorbei?“ immer gleich ausgeht
 final foodVoteRepositoryProvider = Provider<FoodVoteRepository>(
-  (ref) => FoodVoteRepository(ref.watch(firestoreProvider)),
+  (ref) => FoodVoteRepository(
+    ref.watch(firestoreProvider),
+    clock: ref.watch(nowProvider),
+  ),
 );
 
 /// alle essensstimmen eines termins, live.

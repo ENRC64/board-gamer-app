@@ -73,7 +73,10 @@ class _FoodVotingView extends ConsumerWidget {
       children: [
         _DeadlineInfo(event: event, now: now),
         const SizedBox(height: AppSpacing.lg),
-        _CategoryList(eventId: event.id),
+        _CategoryList(
+          eventId: event.id,
+          canVote: FoodVoting.isOpen(event, now),
+        ),
       ],
     );
   }
@@ -81,21 +84,64 @@ class _FoodVotingView extends ConsumerWidget {
 
 /// liste aller essensrichtungen, die eigene wahl ist markiert.
 /// - lädt dafür die stimmen des termins (live) und sucht die eigene heraus
-class _CategoryList extends ConsumerWidget {
-  const _CategoryList({required this.eventId});
+/// - antippen speichert die wahl; eine andere richtung antippen ändert sie
+/// - nach der frist ist die liste gesperrt, die wahl bleibt sichtbar
+/// - `StatefulWidget`, weil es sich merken muss, ob gerade gespeichert wird
+///   -> solange sind alle zeilen gesperrt, damit nichts doppelt rausgeht
+class _CategoryList extends ConsumerStatefulWidget {
+  const _CategoryList({required this.eventId, required this.canVote});
 
   final String eventId;
 
+  /// darf noch gewählt werden? (termin geplant und frist nicht vorbei)
+  final bool canVote;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final votes = ref.watch(foodVotesProvider(eventId));
+  ConsumerState<_CategoryList> createState() => _CategoryListState();
+}
+
+class _CategoryListState extends ConsumerState<_CategoryList> {
+  bool _isSaving = false;
+
+  Future<void> _vote(String category) async {
+    final user = ref.read(authStateProvider).value;
+    if (user == null) return;
+
+    // den „messenger“ für hinweise vor dem `await` holen
+    // -> nach dem warten ist das widget evtl. schon weg
+    final messenger = ScaffoldMessenger.of(context);
+
+    setState(() => _isSaving = true);
+    try {
+      await ref
+          .read(foodVoteRepositoryProvider)
+          .castVote(
+            eventId: widget.eventId,
+            userId: user.uid,
+            category: category,
+          );
+      messenger.showSnackBar(SnackBar(content: Text('Gewählt: $category')));
+    } on Exception catch (error) {
+      // z. b. frist gerade abgelaufen; der text kommt fertig aus dem
+      // repository
+      messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      // `finally` läuft immer, ob erfolg oder fehler -> zeilen wieder frei
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final votes = ref.watch(foodVotesProvider(widget.eventId));
     final myUid = ref.watch(authStateProvider).value?.uid;
+    final canTap = widget.canVote && !_isSaving;
 
     return votes.when(
       loading: () => const LoadingIndicator(message: 'Stimmen werden geladen'),
       error: (_, _) => ErrorView(
         message: 'Stimmen konnten nicht geladen werden.',
-        onRetry: () => ref.invalidate(foodVotesProvider(eventId)),
+        onRetry: () => ref.invalidate(foodVotesProvider(widget.eventId)),
       ),
       data: (allVotes) {
         // eigene stimme suchen; noch nicht gewählt -> `null`
@@ -113,7 +159,12 @@ class _CategoryList extends ConsumerWidget {
             ),
             const SizedBox(height: AppSpacing.sm),
             for (final category in FoodVoteModel.categories)
-              _CategoryTile(category: category, isMine: category == myCategory),
+              _CategoryTile(
+                category: category,
+                isMine: category == myCategory,
+                // `null` = nicht antippbar, die zeile erscheint ausgegraut
+                onTap: canTap ? () => _vote(category) : null,
+              ),
           ],
         );
       },
@@ -122,11 +173,19 @@ class _CategoryList extends ConsumerWidget {
 }
 
 /// eine zeile in der liste: name der richtung, eigene wahl mit haken.
+/// - antippen wählt diese richtung (solange die abstimmung offen ist)
 class _CategoryTile extends StatelessWidget {
-  const _CategoryTile({required this.category, required this.isMine});
+  const _CategoryTile({
+    required this.category,
+    required this.isMine,
+    required this.onTap,
+  });
 
   final String category;
   final bool isMine;
+
+  /// was beim antippen passiert; `null` = gesperrt
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -136,6 +195,8 @@ class _CategoryTile extends StatelessWidget {
       selected: isMine,
       leading: Icon(isMine ? Icons.check_circle : Icons.radio_button_unchecked),
       title: Text(category),
+      enabled: onTap != null,
+      onTap: onTap,
     );
   }
 }
