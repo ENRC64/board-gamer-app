@@ -282,6 +282,36 @@ service cloud.firestore {
           && votingOpenNow();
       }
 
+      // Essensstimmen: Dokument-ID = eigene uid (eine Stimme pro Mitglied),
+      // nur Richtungen aus der festen Liste (wie FoodVoteModel.categories),
+      // Ändern erlaubt, solange der Termin `planned` ist und die Frist laut
+      // Serverzeit noch nicht erreicht ist. Löschen ist nicht vorgesehen.
+      match /foodVotes/{uid} {
+        function foodVotingOpenNow() {
+          let event = get(/databases/$(database)/documents/events/$(eventId))
+            .data;
+          return event.status == 'planned'
+            && (event.get('foodVotingDeadline', null) == null
+                || request.time < event.foodVotingDeadline);
+        }
+
+        function validFoodVote(data) {
+          return data.keys().hasOnly(['userId', 'category', 'updatedAt'])
+            && data.keys().hasAll(['userId', 'category', 'updatedAt'])
+            && data.userId == uid
+            && data.category in ['Italienisch', 'Griechisch', 'Türkisch',
+                                 'Asiatisch', 'Indisch', 'Mexikanisch',
+                                 'Burger']
+            && data.updatedAt == request.time;
+        }
+
+        allow read: if signedIn();
+        allow create, update: if isSelf(uid)
+          && validFoodVote(request.resource.data)
+          && foodVotingOpenNow();
+        allow delete: if false;
+      }
+
       // Unterkollektionen (Votes, Reviews, Statusmeldungen, Vorschläge,
       // Bestellungen): Schreiben nur mit eigener Nutzer-ID. Diese Regel ist
       // wegen additiver Matches explizit von der Spielzuordnung ausgenommen.
@@ -289,12 +319,14 @@ service cloud.firestore {
         allow read: if signedIn();
         allow create: if subcollection != 'assignedGameSuggestions'
           && subcollection != 'gameVotes'
+          && subcollection != 'foodVotes'
           && signedIn() && (
           docId == request.auth.uid
           || request.resource.data.userId == request.auth.uid
         );
         allow update, delete: if subcollection != 'assignedGameSuggestions'
           && subcollection != 'gameVotes'
+          && subcollection != 'foodVotes'
           && signedIn() && (
           docId == request.auth.uid
           || resource.data.userId == request.auth.uid
