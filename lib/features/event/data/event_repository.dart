@@ -208,6 +208,35 @@ class EventRepository {
     await _events.doc(eventId).update({'votingDeadline': deadline});
   }
 
+  /// ändert die frist der essensabstimmung.
+  /// - nur der gastgeber, nur solange der termin geplant ist
+  /// - die frist muss in der zukunft und vor dem termin liegen
+  ///   -> sonst könnte niemand mehr wählen bzw. wäre beim essen noch offen
+  /// - steht das ergebnis schon fest, bleibt es dabei
+  ///   -> eine neue frist würde sonst eine beendete abstimmung wieder öffnen
+  Future<void> updateFoodVotingDeadline({
+    required String eventId,
+    required DateTime deadline,
+    required String currentUserId,
+  }) async {
+    final event = await _load(eventId);
+    _requireHost(event, currentUserId);
+    _requirePlanned(event);
+    if (!deadline.isAfter(_now())) {
+      throw const EventFailure('Die Frist muss in der Zukunft liegen.');
+    }
+    if (!deadline.isBefore(event.date)) {
+      throw const EventFailure('Die Frist muss vor dem Termin liegen.');
+    }
+    if (event.selectedFoodCategory != null) {
+      throw const EventFailure('Das Essen steht schon fest.');
+    }
+
+    await _events.doc(eventId).update({
+      'foodVotingDeadline': Timestamp.fromDate(deadline),
+    });
+  }
+
   // ---------------------------------------------------------------------------
   // hilfsfunktionen
   // ---------------------------------------------------------------------------

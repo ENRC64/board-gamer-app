@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Security Rules v1 (T-28). Grundsatz: nur angemeldete Mitglieder der
+// Security Rules Grundsatz: nur angemeldete Mitglieder der
 // (einzigen) Gruppe lesen; geschrieben wird nur mit der eigenen Nutzer-ID.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -16,7 +16,8 @@ service cloud.firestore {
     // Felder, die nur der Gastgeber eines Termins ändern darf.
     function hostOnlyFields() {
       return [
-        'status', 'hostId', 'hostName', 'date', 'address', 'votingDeadline'
+        'status', 'hostId', 'hostName', 'date', 'address', 'votingDeadline',
+        'foodVotingDeadline'
       ];
     }
 
@@ -33,6 +34,26 @@ service cloud.firestore {
                 && after.votingDeadline != null)
             || (before.status == 'planned'
               && after.status == 'planned')));
+    }
+
+    // Essensrichtungen; dieselbe Liste wie FoodVoteModel.categories.
+    function foodCategories() {
+      return ['Italienisch', 'Griechisch', 'Türkisch', 'Asiatisch',
+              'Indisch', 'Mexikanisch', 'Burger'];
+    }
+
+    // Ergebnis der Essensabstimmung: nur einmal setzen, nur eine gültige
+    // Richtung, nur bei geplantem Termin und erst ab der Frist (Serverzeit).
+    // Ob es wirklich die Mehrheit ist, kann die Regel nicht prüfen (dafür
+    // müsste sie alle Stimmen lesen); das rechnet die App.
+    function validFoodResultChange(before, after) {
+      let affected = after.diff(before).affectedKeys();
+      return !affected.hasAny(['selectedFoodCategory'])
+        || (before.get('selectedFoodCategory', null) == null
+          && after.selectedFoodCategory in foodCategories()
+          && before.status == 'planned'
+          && before.get('foodVotingDeadline', null) != null
+          && request.time >= before.foodVotingDeadline);
     }
 
     // Lebenszyklus planned → active → completed oder planned → cancelled.
@@ -205,6 +226,7 @@ service cloud.firestore {
       // Andere Mitglieder: nur Felder, die nicht dem Gastgeber vorbehalten sind.
       allow update: if signedIn()
         && validVotingDeadlineChange(resource.data, request.resource.data)
+        && validFoodResultChange(resource.data, request.resource.data)
         && (
         (request.auth.uid == resource.data.hostId
           && validStatusChange(resource.data.status,
@@ -293,6 +315,34 @@ service cloud.firestore {
           && votingOpenNow();
       }
 
+      // Essensstimmen: Dokument-ID = eigene uid (eine Stimme pro Mitglied),
+      // nur Richtungen aus der festen Liste (foodCategories),
+      // Ändern erlaubt, solange der Termin `planned` ist und die Frist laut
+      // Serverzeit noch nicht erreicht ist. Löschen ist nicht vorgesehen.
+      match /foodVotes/{uid} {
+        function foodVotingOpenNow() {
+          let event = get(/databases/$(database)/documents/events/$(eventId))
+            .data;
+          return event.status == 'planned'
+            && (event.get('foodVotingDeadline', null) == null
+                || request.time < event.foodVotingDeadline);
+        }
+
+        function validFoodVote(data) {
+          return data.keys().hasOnly(['userId', 'category', 'updatedAt'])
+            && data.keys().hasAll(['userId', 'category', 'updatedAt'])
+            && data.userId == uid
+            && data.category in foodCategories()
+            && data.updatedAt == request.time;
+        }
+
+        allow read: if signedIn();
+        allow create, update: if isSelf(uid)
+          && validFoodVote(request.resource.data)
+          && foodVotingOpenNow();
+        allow delete: if false;
+      }
+
       // Bewertungen: Dokument-ID = Nutzer-ID des Bewertenden. Einmal anlegen,
       // nie ändern oder löschen; lesen darf nur der Bewertende selbst oder
       // der Gastgeber des Termins.
@@ -373,6 +423,7 @@ service cloud.firestore {
         allow read: if signedIn() && subcollection != 'ratings';
         allow create: if subcollection != 'assignedGameSuggestions'
           && subcollection != 'gameVotes'
+          && subcollection != 'foodVotes'
           && subcollection != 'ratings'
           && subcollection != 'ratingSummary'
           && signedIn() && (
@@ -381,6 +432,7 @@ service cloud.firestore {
         );
         allow update, delete: if subcollection != 'assignedGameSuggestions'
           && subcollection != 'gameVotes'
+          && subcollection != 'foodVotes'
           && subcollection != 'ratings'
           && subcollection != 'ratingSummary'
           && signedIn() && (

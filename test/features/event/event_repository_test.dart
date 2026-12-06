@@ -188,6 +188,44 @@ void main() {
       );
     });
 
+    test('Gastgeber ändert die Essensfrist', () async {
+      final deadline = DateTime(2026, 12, 3, 12);
+      await repo.updateFoodVotingDeadline(
+        eventId: id,
+        deadline: deadline,
+        currentUserId: 'anna',
+      );
+      final doc = await db.collection('events').doc(id).get();
+      expect(doc.data()!['foodVotingDeadline'], Timestamp.fromDate(deadline));
+    });
+
+    test('Essensfrist: nur Gastgeber, Zukunft, vor dem Termin', () {
+      Future<void> change(DateTime deadline, {String uid = 'anna'}) =>
+          repo.updateFoodVotingDeadline(
+            eventId: id,
+            deadline: deadline,
+            currentUserId: uid,
+          );
+
+      expect(change(DateTime(2026, 12, 3), uid: 'ben'), failure('Gastgeber'));
+      expect(change(DateTime(2026, 11, 19)), failure('Zukunft'));
+      expect(change(DateTime(2026, 12, 5)), failure('vor dem Termin'));
+    });
+
+    test('Essensfrist bleibt, wenn das Essen schon feststeht', () async {
+      await db.collection('events').doc(id).update({
+        'selectedFoodCategory': 'Burger',
+      });
+      expect(
+        repo.updateFoodVotingDeadline(
+          eventId: id,
+          deadline: DateTime(2026, 12, 3),
+          currentUserId: 'anna',
+        ),
+        failure('steht schon fest'),
+      );
+    });
+
     test('Voting-Frist kann nach Start nicht mehr aufgehoben werden', () async {
       await repo.updateVotingDeadline(
         eventId: id,

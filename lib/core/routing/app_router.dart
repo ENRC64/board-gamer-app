@@ -40,12 +40,10 @@ abstract final class AppRoutes {
 
 /// wohin soll die app umleiten? `null` = bleiben, wo man ist.
 ///
-/// | lage                          | ziel                         |
-/// |-------------------------------|------------------------------|
-/// | anmeldung wird noch geprüft   | splash                       |
-/// | nicht angemeldet              | login                        |
-/// | angemeldet, auf login/splash  | startseite (termin)          |
-/// | angemeldet, sonst             | bleiben                      |
+/// anmeldung wird noch geprüft  -> splash
+/// nicht angemeldet             -> login
+/// angemeldet, auf login/splash -> startseite (termin)
+/// angemeldet, sonst            -> bleiben
 ///
 /// - steht als eigene funktion außerhalb des routers, damit tests alle
 ///   fälle ohne app prüfen können
