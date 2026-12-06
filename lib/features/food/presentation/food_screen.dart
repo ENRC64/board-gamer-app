@@ -24,6 +24,7 @@ import '../domain/food_voting.dart';
 /// - [_FoodVotingView]: es gibt einen termin
 /// - [_DeadlineInfo]: frist und ob noch gewählt werden kann
 /// - [_ResultCard]: nach der frist das ergebnis
+/// - [_HostChoice]: auswahl für den gastgeber bei gleichstand
 /// - [_CategoryList]: alle essensrichtungen, die eigene wahl markiert
 /// - [_CategoryTile]: eine zeile davon
 /// - [_VoteDistribution]: zwischenstand aller stimmen als balken
@@ -95,7 +96,7 @@ class _FoodVotingView extends ConsumerWidget {
 /// - klare mehrheit, aber noch nicht eingetragen -> trotzdem schon zeigen
 ///   (das eintragen erledigt `food_result_sync.dart` im hintergrund)
 /// - gleichstand oder keine stimmen -> hinweis, dass der gastgeber
-///   entscheidet
+///   entscheidet; der gastgeber selbst sieht darunter knöpfe zum wählen
 class _ResultCard extends ConsumerWidget {
   const _ResultCard({required this.event});
 
@@ -122,21 +123,102 @@ class _ResultCard extends ConsumerWidget {
       text = 'Gleichstand: ${leading.join(', ')}. Der Gastgeber entscheidet.';
     }
 
+    // gastgeber entscheidet selbst, wenn es kein ergebnis gibt
+    final myUid = ref.watch(authStateProvider).value?.uid;
+    final hostMustChoose = result == null && myUid == event.hostId;
+    // gleichstand -> nur die gleichplatzierten, keine stimmen -> alle
+    final choices = leading.isEmpty ? FoodVoteModel.categories : leading;
+
     return Card(
       // `primaryContainer`: hervorgehobene fläche aus dem theme
       color: theme.colorScheme.primaryContainer,
-      child: ListTile(
-        leading: Icon(
-          result != null ? Icons.restaurant : Icons.balance,
-          color: theme.colorScheme.onPrimaryContainer,
-        ),
-        title: Text(
-          text,
-          key: const Key('foodResultText'),
-          style: theme.textTheme.titleMedium?.copyWith(
-            color: theme.colorScheme.onPrimaryContainer,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            leading: Icon(
+              result != null ? Icons.restaurant : Icons.balance,
+              color: theme.colorScheme.onPrimaryContainer,
+            ),
+            title: Text(
+              text,
+              key: const Key('foodResultText'),
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: theme.colorScheme.onPrimaryContainer,
+              ),
+            ),
           ),
-        ),
+          if (hostMustChoose) _HostChoice(eventId: event.id, choices: choices),
+        ],
+      ),
+    );
+  }
+}
+
+/// knöpfe für den gastgeber: er legt die essensrichtung selbst fest.
+/// - nur bei gleichstand (auswahl: die gleichplatzierten) oder wenn
+///   niemand gewählt hat (auswahl: alle richtungen)
+/// - `StatefulWidget`, weil es sich merken muss, ob gerade gespeichert wird
+///   -> solange sind die knöpfe gesperrt
+class _HostChoice extends ConsumerStatefulWidget {
+  const _HostChoice({required this.eventId, required this.choices});
+
+  final String eventId;
+  final List<String> choices;
+
+  @override
+  ConsumerState<_HostChoice> createState() => _HostChoiceState();
+}
+
+class _HostChoiceState extends ConsumerState<_HostChoice> {
+  bool _isSaving = false;
+
+  Future<void> _choose(String category) async {
+    // den „messenger“ vor dem `await` holen, siehe `_CategoryList`
+    final messenger = ScaffoldMessenger.of(context);
+
+    setState(() => _isSaving = true);
+    try {
+      // dieselbe methode wie beim automatischen eintragen
+      // -> dieselben prüfungen (frist vorbei, noch kein ergebnis)
+      await ref
+          .read(foodVoteRepositoryProvider)
+          .saveResult(eventId: widget.eventId, category: category);
+    } on Exception catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        0,
+        AppSpacing.md,
+        AppSpacing.md,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Du bist Gastgeber. Bitte wähle die Richtung:'),
+          const SizedBox(height: AppSpacing.sm),
+          // `Wrap`: knöpfe nebeneinander, bei wenig platz in die nächste zeile
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final category in widget.choices)
+                ActionChip(
+                  key: Key('hostFoodChoice-$category'),
+                  label: Text(category),
+                  onPressed: _isSaving ? null : () => _choose(category),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

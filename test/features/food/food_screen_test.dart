@@ -32,12 +32,12 @@ void main() {
   }
 
   /// startet die app als ben und wechselt in den bereich „essen“
-  Future<void> openFoodTab(WidgetTester tester) async {
+  Future<void> openFoodTab(WidgetTester tester, {String uid = 'ben'}) async {
     await pumpApp(
       tester,
       auth: MockFirebaseAuth(
         signedIn: true,
-        mockUser: MockUser(uid: 'ben', email: 'ben@x.de'),
+        mockUser: MockUser(uid: uid, email: '$uid@x.de'),
       ),
       firestore: db,
     );
@@ -198,5 +198,40 @@ void main() {
       resultText(tester),
       'Niemand hat gewählt. Der Gastgeber entscheidet.',
     );
+  });
+
+  testWidgets('Gleichstand: Gastgeber wählt, Ergebnis wird gespeichert', (
+    tester,
+  ) async {
+    await saveClosedEventWithVotes({'anna': 'Burger', 'ben': 'Indisch'});
+    await openFoodTab(tester, uid: 'anna');
+
+    // nur die gleichplatzierten stehen zur wahl
+    expect(find.byKey(const Key('hostFoodChoice-Burger')), findsOneWidget);
+    expect(find.byKey(const Key('hostFoodChoice-Indisch')), findsOneWidget);
+    expect(find.byKey(const Key('hostFoodChoice-Asiatisch')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('hostFoodChoice-Indisch')));
+    await tester.pumpAndSettle();
+
+    final event = (await db.collection('events').get()).docs.single;
+    expect(event.data()['selectedFoodCategory'], 'Indisch');
+    expect(resultText(tester), 'Ergebnis: Indisch');
+  });
+
+  testWidgets('ohne Stimmen: Gastgeber kann aus allen Richtungen wählen', (
+    tester,
+  ) async {
+    await saveClosedEventWithVotes({});
+    await openFoodTab(tester, uid: 'anna');
+    for (final category in FoodVoteModel.categories) {
+      expect(find.byKey(Key('hostFoodChoice-$category')), findsOneWidget);
+    }
+  });
+
+  testWidgets('andere Mitglieder sehen keine Auswahl', (tester) async {
+    await saveClosedEventWithVotes({'anna': 'Burger', 'ben': 'Indisch'});
+    await openFoodTab(tester);
+    expect(find.byKey(const Key('hostFoodChoice-Burger')), findsNothing);
   });
 }

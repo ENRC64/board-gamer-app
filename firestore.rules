@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Security Rules v1 (T-28). Grundsatz: nur angemeldete Mitglieder der
+// Security Rules Grundsatz: nur angemeldete Mitglieder der
 // (einzigen) Gruppe lesen; geschrieben wird nur mit der eigenen Nutzer-ID.
 service cloud.firestore {
   match /databases/{database}/documents {
