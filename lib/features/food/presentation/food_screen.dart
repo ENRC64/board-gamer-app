@@ -6,11 +6,13 @@ import '../../../core/models/food_vote_model.dart';
 import '../../../core/providers/clock_provider.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/date_utils.dart';
+import '../../../core/widgets/date_time_picker.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/error_view.dart';
 import '../../../core/widgets/loading_indicator.dart';
 import '../../auth/data/auth_repository.dart';
 import '../../event/data/event_providers.dart';
+import '../../event/presentation/event_controller_provider.dart';
 import '../data/food_vote_repository.dart';
 import '../domain/food_voting.dart';
 
@@ -23,6 +25,7 @@ import '../domain/food_voting.dart';
 /// - [FoodScreen]: lädt den nächsten termin und entscheidet, was erscheint
 /// - [_FoodVotingView]: es gibt einen termin
 /// - [_DeadlineInfo]: frist und ob noch gewählt werden kann
+/// - [_ChangeDeadlineButton]: der gastgeber ändert die frist
 /// - [_ResultCard]: nach der frist das ergebnis
 /// - [_HostChoice]: auswahl für den gastgeber bei gleichstand
 /// - [_CategoryList]: alle essensrichtungen, die eigene wahl markiert
@@ -346,17 +349,25 @@ class _CategoryTile extends StatelessWidget {
 /// karte oben: bis wann kann man wählen?
 /// - offen: „offen bis …“ und wie lange noch
 /// - vorbei: „abstimmung beendet“
-class _DeadlineInfo extends StatelessWidget {
+class _DeadlineInfo extends ConsumerWidget {
   const _DeadlineInfo({required this.event, required this.now});
 
   final EventModel event;
   final DateTime now;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final isOpen = FoodVoting.isOpen(event, now);
     final deadline = event.foodVotingDeadline;
+
+    // nur der gastgeber darf die frist ändern, und nur solange das essen
+    // noch nicht feststeht
+    final myUid = ref.watch(authStateProvider).value?.uid;
+    final canChangeDeadline =
+        myUid == event.hostId &&
+        event.status == EventStatus.planned &&
+        event.selectedFoodCategory == null;
 
     // text unter der überschrift, je nach lage
     // - beendet: frist trotzdem nennen, damit man sieht, wann schluss war
@@ -376,13 +387,70 @@ class _DeadlineInfo extends StatelessWidget {
     }
 
     return Card(
-      child: ListTile(
-        leading: Icon(
-          isOpen ? Icons.how_to_vote_outlined : Icons.lock_outline,
-          color: theme.colorScheme.primary,
-        ),
-        title: const Text('Essensabstimmung'),
-        subtitle: Text(details, key: const Key('foodDeadlineText')),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            leading: Icon(
+              isOpen ? Icons.how_to_vote_outlined : Icons.lock_outline,
+              color: theme.colorScheme.primary,
+            ),
+            title: const Text('Essensabstimmung'),
+            subtitle: Text(details, key: const Key('foodDeadlineText')),
+          ),
+          if (canChangeDeadline) _ChangeDeadlineButton(event: event),
+        ],
+      ),
+    );
+  }
+}
+
+/// knopf „frist ändern“, nur für den gastgeber.
+/// - öffnet erst den kalender, dann die uhr (wie beim termin anlegen)
+/// - auch nach der frist sichtbar, solange das essen nicht feststeht
+///   -> z. b. hat niemand gewählt: eine neue frist öffnet die abstimmung
+///      wieder
+/// - geprüft wird im repository (zukunft, vor dem termin); klappt etwas
+///   nicht, erscheint der fehlertext unten
+class _ChangeDeadlineButton extends ConsumerWidget {
+  const _ChangeDeadlineButton({required this.event});
+
+  final EventModel event;
+
+  Future<void> _change(BuildContext context, WidgetRef ref) async {
+    final deadline = await pickDateTime(
+      context,
+      initial: event.foodVotingDeadline,
+    );
+    if (deadline == null || !context.mounted) return;
+
+    // den „messenger“ vor dem `await` holen, siehe `_CategoryList`
+    final messenger = ScaffoldMessenger.of(context);
+    final controller = ref.read(eventControllerProvider.notifier);
+    final ok = await controller.updateFoodVotingDeadline(event.id, deadline);
+    // ist der screen inzwischen weg, nichts mehr anzeigen
+    if (ok || !context.mounted) return;
+    final error = ref.read(eventControllerProvider).error;
+    messenger.showSnackBar(SnackBar(content: Text(error.toString())));
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // solange gespeichert wird, ist der knopf gesperrt
+    final isBusy = ref.watch(eventControllerProvider).isLoading;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        0,
+        AppSpacing.md,
+        AppSpacing.sm,
+      ),
+      child: TextButton.icon(
+        key: const Key('changeFoodDeadlineButton'),
+        onPressed: isBusy ? null : () => _change(context, ref),
+        icon: const Icon(Icons.edit_calendar_outlined),
+        label: const Text('Frist ändern'),
       ),
     );
   }

@@ -86,6 +86,15 @@ class EventController extends AsyncNotifier<void> {
         ),
       );
 
+  Future<bool> updateFoodVotingDeadline(String eventId, DateTime deadline) =>
+      _runAction(
+        () => _repository.updateFoodVotingDeadline(
+          eventId: eventId,
+          deadline: deadline,
+          currentUserId: _currentUserId,
+        ),
+      );
+
   Future<bool> _changeStatus(String eventId, EventStatus next) => _runAction(
     () => _repository.updateStatus(
       eventId: eventId,

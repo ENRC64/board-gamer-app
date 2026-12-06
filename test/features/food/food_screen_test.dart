@@ -229,6 +229,31 @@ void main() {
     }
   });
 
+  testWidgets('Gastgeber sieht „Frist ändern“, der Knopf öffnet den Kalender', (
+    tester,
+  ) async {
+    await saveEvent(DateTime(2026, 12, 2, 19));
+    await openFoodTab(tester, uid: 'anna');
+
+    await tester.tap(find.byKey(const Key('changeFoodDeadlineButton')));
+    await tester.pumpAndSettle();
+    expect(find.text('Datum wählen'), findsOneWidget);
+  });
+
+  testWidgets('andere Mitglieder sehen „Frist ändern“ nicht', (tester) async {
+    await saveEvent(DateTime(2026, 12, 2, 19));
+    await openFoodTab(tester);
+    expect(find.byKey(const Key('changeFoodDeadlineButton')), findsNothing);
+  });
+
+  testWidgets('steht das Essen fest, gibt es „Frist ändern“ nicht mehr', (
+    tester,
+  ) async {
+    await saveClosedEventWithVotes({}, result: 'Burger');
+    await openFoodTab(tester, uid: 'anna');
+    expect(find.byKey(const Key('changeFoodDeadlineButton')), findsNothing);
+  });
+
   testWidgets('andere Mitglieder sehen keine Auswahl', (tester) async {
     await saveClosedEventWithVotes({'anna': 'Burger', 'ben': 'Indisch'});
     await openFoodTab(tester);
