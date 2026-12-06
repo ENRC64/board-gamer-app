@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/auth/data/auth_repository.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/event/presentation/event_history_screen.dart';
 import '../../features/event/presentation/event_screen.dart';
 import '../../features/food/presentation/food_screen.dart';
 import '../../features/games/presentation/games_screen.dart';
@@ -31,6 +32,7 @@ abstract final class AppRoutes {
   static const splash = '/splash';
   static const login = '/login';
   static const event = '/event';
+  static const eventHistory = '/event/history';
   static const games = '/games';
   static const food = '/food';
   static const profile = '/profile';
@@ -105,6 +107,12 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: AppRoutes.event,
                 builder: (_, _) => const EventScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'history',
+                    builder: (_, _) => const EventHistoryScreen(),
+                  ),
+                ],
               ),
             ],
           ),

@@ -84,6 +84,17 @@ service cloud.firestore {
         : 0;
     }
 
+    function ratingSummaryPath(eventId) {
+      return /databases/$(database)/documents/events/$(eventId)/ratingSummary/summary;
+    }
+
+    // Stand der Bewertungs-Zusammenfassung vor dem Schreiben.
+    function ratingSummaryBefore(eventId) {
+      return exists(ratingSummaryPath(eventId))
+        ? get(ratingSummaryPath(eventId)).data
+        : {'count': 0};
+    }
+
     // ---------- Profile ----------
     match /users/{uid} {
       allow read: if signedIn();
@@ -332,14 +343,89 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Bewertungen: Dokument-ID = Nutzer-ID des Bewertenden. Einmal anlegen,
+      // nie ändern oder löschen; lesen darf nur der Bewertende selbst oder
+      // der Gastgeber des Termins.
+      match /ratings/{userId} {
+        function validRating(data) {
+          return data.keys().hasOnly(
+              ['hostRating', 'foodRating', 'eveningRating', 'reviewerId',
+               'createdAt'])
+            && data.keys().hasAll(
+              ['hostRating', 'foodRating', 'eveningRating', 'reviewerId',
+               'createdAt'])
+            && data.hostRating is int && data.hostRating >= 1
+            && data.hostRating <= 5
+            && data.foodRating is int && data.foodRating >= 1
+            && data.foodRating <= 5
+            && data.eveningRating is int && data.eveningRating >= 1
+            && data.eveningRating <= 5
+            && data.reviewerId == userId
+            && data.createdAt is timestamp;
+        }
+
+        allow read: if isSelf(userId)
+          || (signedIn()
+              && get(/databases/$(database)/documents/events/$(eventId))
+                   .data.hostId == request.auth.uid);
+        // Die Zusammenfassung muss im selben Commit um genau 1 wachsen.
+        allow create: if isSelf(userId)
+          && validRating(request.resource.data)
+          && get(/databases/$(database)/documents/events/$(eventId))
+               .data.status == 'completed'
+          && get(/databases/$(database)/documents/events/$(eventId))
+               .data.hostId != request.auth.uid
+          && existsAfter(ratingSummaryPath(eventId))
+          && getAfter(ratingSummaryPath(eventId)).data.count
+               == ratingSummaryBefore(eventId).count + 1;
+        allow update, delete: if false;
+      }
+
+      // Anonyme Zusammenfassung der Bewertungen (Anzahl + Summen je
+      // Kategorie). Lesbar für alle Mitglieder; geschrieben wird sie nur
+      // zusammen mit der eigenen Bewertung und nur um genau deren Werte.
+      match /ratingSummary/{docId} {
+        function validSummaryChange(before) {
+          let data = request.resource.data;
+          let ownRating = /databases/$(database)/documents/events/$(eventId)/ratings/$(request.auth.uid);
+          let rating = getAfter(ownRating).data;
+          let event = get(/databases/$(database)/documents/events/$(eventId))
+            .data;
+          return signedIn()
+            && docId == 'summary'
+            && event.status == 'completed'
+            && event.hostId != request.auth.uid
+            && !exists(ownRating)
+            && existsAfter(ownRating)
+            && data.keys().hasOnly(
+                 ['count', 'hostSum', 'foodSum', 'eveningSum', 'updatedAt'])
+            && data.keys().hasAll(
+                 ['count', 'hostSum', 'foodSum', 'eveningSum', 'updatedAt'])
+            && data.updatedAt is timestamp
+            && data.count == before.count + 1
+            && data.hostSum == before.hostSum + rating.hostRating
+            && data.foodSum == before.foodSum + rating.foodRating
+            && data.eveningSum == before.eveningSum + rating.eveningRating;
+        }
+
+        allow read: if signedIn();
+        allow create: if validSummaryChange(
+          {'count': 0, 'hostSum': 0, 'foodSum': 0, 'eveningSum': 0});
+        allow update: if validSummaryChange(resource.data);
+        allow delete: if false;
+      }
+
       // Unterkollektionen (Votes, Reviews, Statusmeldungen, Vorschläge,
       // Bestellungen): Schreiben nur mit eigener Nutzer-ID. Diese Regel ist
-      // wegen additiver Matches explizit von der Spielzuordnung ausgenommen.
+      // wegen additiver Matches explizit von der Spielzuordnung, den
+      // Bewertungen und deren Zusammenfassung ausgenommen.
       match /{subcollection}/{docId} {
-        allow read: if signedIn();
+        allow read: if signedIn() && subcollection != 'ratings';
         allow create: if subcollection != 'assignedGameSuggestions'
           && subcollection != 'gameVotes'
           && subcollection != 'foodVotes'
+          && subcollection != 'ratings'
+          && subcollection != 'ratingSummary'
           && signedIn() && (
           docId == request.auth.uid
           || request.resource.data.userId == request.auth.uid
@@ -347,6 +433,8 @@ service cloud.firestore {
         allow update, delete: if subcollection != 'assignedGameSuggestions'
           && subcollection != 'gameVotes'
           && subcollection != 'foodVotes'
+          && subcollection != 'ratings'
+          && subcollection != 'ratingSummary'
           && signedIn() && (
           docId == request.auth.uid
           || resource.data.userId == request.auth.uid
