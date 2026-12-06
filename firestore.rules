@@ -16,7 +16,8 @@ service cloud.firestore {
     // Felder, die nur der Gastgeber eines Termins ändern darf.
     function hostOnlyFields() {
       return [
-        'status', 'hostId', 'hostName', 'date', 'address', 'votingDeadline'
+        'status', 'hostId', 'hostName', 'date', 'address', 'votingDeadline',
+        'foodVotingDeadline'
       ];
     }
 
