@@ -73,6 +73,45 @@ class FoodVoteRepository {
     }
   }
 
+  /// speichert die gewählte essensrichtung als ergebnis am termin.
+  /// - landet im feld `selectedFoodCategory`
+  ///   -> der gastgeber wird darüber benachrichtigt
+  ///      (`food_reminders.dart`) und kann einen lieferdienst aussuchen
+  ///
+  /// prüft vorher:
+  /// - die richtung stammt aus der festen liste
+  /// - der termin ist noch geplant
+  /// - die abstimmung ist vorbei -> vorher steht noch nichts fest
+  /// - es gibt noch kein ergebnis
+  ///   -> steht es schon fest (z. b. hat ein anderes handy schneller
+  ///      gespeichert), passiert nichts
+  Future<void> saveResult({
+    required String eventId,
+    required String category,
+  }) async {
+    if (!FoodVoteModel.categories.contains(category)) {
+      throw const EventFailure('Diese Essensrichtung gibt es nicht.');
+    }
+    final event = await _loadEvent(eventId);
+    if (event.status != EventStatus.planned) {
+      throw const EventFailure('Der Termin ist nicht mehr geplant.');
+    }
+    if (FoodVoting.isOpen(event, _now())) {
+      throw const EventFailure('Die Essensabstimmung läuft noch.');
+    }
+    if (event.selectedFoodCategory != null) return;
+
+    try {
+      await _firestore.collection('events').doc(eventId).update({
+        'selectedFoodCategory': category,
+      });
+    } on FirebaseException {
+      throw const EventFailure(
+        'Das Ergebnis konnte nicht gespeichert werden. Bitte erneut versuchen.',
+      );
+    }
+  }
+
   /// lädt einen termin einmalig (kein stream).
   Future<EventModel> _loadEvent(String eventId) async {
     final snapshot = await _firestore.collection('events').doc(eventId).get();

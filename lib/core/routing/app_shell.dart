@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/food/data/food_result_sync.dart';
 import '../../features/notifications/food_reminders.dart';
 import '../../features/notifications/status_notifications.dart';
 
@@ -51,15 +52,17 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // benachrichtigungen einschalten
+    // hintergrund-aufgaben einschalten
     // - diese provider liefern keinen wert (`void`), sie beobachten nur
-    //   termine und meldungen und lösen benachrichtigungen aus
+    //   termine und meldungen und lösen benachrichtigungen aus bzw. tragen
+    //   das essensergebnis ein
     // - riverpod startet einen provider erst, wenn jemand ihn beobachtet,
     //   und stoppt ihn, wenn niemand mehr zuschaut
     //   -> `ref.watch` hier ist also der „einschalter“, solange die shell lebt
     ref.watch(statusNotificationsProvider); // neue statusmeldungen
     ref.watch(foodReminderSyncProvider); // erinnerung an die essensabstimmung
     ref.watch(foodResultNotifierProvider); // essensergebnis an den gastgeber
+    ref.watch(foodResultSyncProvider); // ergebnis nach der frist eintragen
 
     return Scaffold(
       body: navigationShell,

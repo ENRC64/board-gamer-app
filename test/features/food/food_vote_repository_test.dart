@@ -189,5 +189,33 @@ void main() {
         throwsA(isA<EventFailure>()),
       );
     });
+
+    Future<String?> savedResult() async {
+      final event = await db.collection('events').doc('e1').get();
+      return event.data()?['selectedFoodCategory'] as String?;
+    }
+
+    test('nach der Frist wird das Ergebnis gespeichert', () async {
+      await saveEvent();
+      final afterDeadline = FoodVoteRepository(db, clock: () => deadline);
+      await afterDeadline.saveResult(eventId: 'e1', category: 'Burger');
+      expect(await savedResult(), 'Burger');
+    });
+
+    test('vor der Frist wird kein Ergebnis gespeichert', () async {
+      await saveEvent();
+      expect(
+        () => repository.saveResult(eventId: 'e1', category: 'Burger'),
+        throwsA(isA<EventFailure>()),
+      );
+    });
+
+    test('ein vorhandenes Ergebnis wird nicht überschrieben', () async {
+      await saveEvent();
+      final afterDeadline = FoodVoteRepository(db, clock: () => deadline);
+      await afterDeadline.saveResult(eventId: 'e1', category: 'Burger');
+      await afterDeadline.saveResult(eventId: 'e1', category: 'Indisch');
+      expect(await savedResult(), 'Burger');
+    });
   });
 }

@@ -35,6 +35,26 @@ service cloud.firestore {
               && after.status == 'planned')));
     }
 
+    // Essensrichtungen; dieselbe Liste wie FoodVoteModel.categories.
+    function foodCategories() {
+      return ['Italienisch', 'Griechisch', 'Türkisch', 'Asiatisch',
+              'Indisch', 'Mexikanisch', 'Burger'];
+    }
+
+    // Ergebnis der Essensabstimmung: nur einmal setzen, nur eine gültige
+    // Richtung, nur bei geplantem Termin und erst ab der Frist (Serverzeit).
+    // Ob es wirklich die Mehrheit ist, kann die Regel nicht prüfen (dafür
+    // müsste sie alle Stimmen lesen); das rechnet die App.
+    function validFoodResultChange(before, after) {
+      let affected = after.diff(before).affectedKeys();
+      return !affected.hasAny(['selectedFoodCategory'])
+        || (before.get('selectedFoodCategory', null) == null
+          && after.selectedFoodCategory in foodCategories()
+          && before.status == 'planned'
+          && before.get('foodVotingDeadline', null) != null
+          && request.time >= before.foodVotingDeadline);
+    }
+
     // Lebenszyklus planned → active → completed oder planned → cancelled.
     function validStatusChange(before, after) {
       return before == after
@@ -194,6 +214,7 @@ service cloud.firestore {
       // Andere Mitglieder: nur Felder, die nicht dem Gastgeber vorbehalten sind.
       allow update: if signedIn()
         && validVotingDeadlineChange(resource.data, request.resource.data)
+        && validFoodResultChange(resource.data, request.resource.data)
         && (
         (request.auth.uid == resource.data.hostId
           && validStatusChange(resource.data.status,
@@ -283,7 +304,7 @@ service cloud.firestore {
       }
 
       // Essensstimmen: Dokument-ID = eigene uid (eine Stimme pro Mitglied),
-      // nur Richtungen aus der festen Liste (wie FoodVoteModel.categories),
+      // nur Richtungen aus der festen Liste (foodCategories),
       // Ändern erlaubt, solange der Termin `planned` ist und die Frist laut
       // Serverzeit noch nicht erreicht ist. Löschen ist nicht vorgesehen.
       match /foodVotes/{uid} {
@@ -299,9 +320,7 @@ service cloud.firestore {
           return data.keys().hasOnly(['userId', 'category', 'updatedAt'])
             && data.keys().hasAll(['userId', 'category', 'updatedAt'])
             && data.userId == uid
-            && data.category in ['Italienisch', 'Griechisch', 'Türkisch',
-                                 'Asiatisch', 'Indisch', 'Mexikanisch',
-                                 'Burger']
+            && data.category in foodCategories()
             && data.updatedAt == request.time;
         }
 
