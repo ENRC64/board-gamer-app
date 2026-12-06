@@ -142,4 +142,61 @@ void main() {
     await openFoodTab(tester);
     expect(find.text('Noch hat niemand gewählt.'), findsOneWidget);
   });
+
+  /// termin mit abgelaufener frist, dazu die angegebenen stimmen
+  Future<void> saveClosedEventWithVotes(
+    Map<String, String> categoryByUser, {
+    String? result,
+  }) async {
+    await saveEvent(DateTime(2026, 11, 19, 19));
+    final event = (await db.collection('events').get()).docs.single.reference;
+    if (result != null) {
+      await event.update({'selectedFoodCategory': result});
+    }
+    for (final entry in categoryByUser.entries) {
+      await event.collection('foodVotes').doc(entry.key).set({
+        'userId': entry.key,
+        'category': entry.value,
+      });
+    }
+  }
+
+  String resultText(WidgetTester tester) =>
+      tester.widget<Text>(find.byKey(const Key('foodResultText'))).data!;
+
+  testWidgets('vor der Frist: keine Ergebniskarte', (tester) async {
+    await saveEvent(DateTime(2026, 12, 2, 19));
+    await openFoodTab(tester);
+    expect(find.byKey(const Key('foodResultText')), findsNothing);
+  });
+
+  testWidgets('nach der Frist: gespeichertes Ergebnis wird angezeigt', (
+    tester,
+  ) async {
+    await saveClosedEventWithVotes({'ben': 'Indisch'}, result: 'Burger');
+    await openFoodTab(tester);
+    expect(resultText(tester), 'Ergebnis: Burger');
+  });
+
+  testWidgets('nach der Frist: Gleichstand -> Gastgeber entscheidet', (
+    tester,
+  ) async {
+    await saveClosedEventWithVotes({'anna': 'Burger', 'ben': 'Indisch'});
+    await openFoodTab(tester);
+    expect(
+      resultText(tester),
+      'Gleichstand: Indisch, Burger. Der Gastgeber entscheidet.',
+    );
+  });
+
+  testWidgets('nach der Frist ohne Stimmen -> Gastgeber entscheidet', (
+    tester,
+  ) async {
+    await saveClosedEventWithVotes({});
+    await openFoodTab(tester);
+    expect(
+      resultText(tester),
+      'Niemand hat gewählt. Der Gastgeber entscheidet.',
+    );
+  });
 }

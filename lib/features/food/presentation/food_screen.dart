@@ -23,6 +23,7 @@ import '../domain/food_voting.dart';
 /// - [FoodScreen]: lädt den nächsten termin und entscheidet, was erscheint
 /// - [_FoodVotingView]: es gibt einen termin
 /// - [_DeadlineInfo]: frist und ob noch gewählt werden kann
+/// - [_ResultCard]: nach der frist das ergebnis
 /// - [_CategoryList]: alle essensrichtungen, die eigene wahl markiert
 /// - [_CategoryTile]: eine zeile davon
 /// - [_VoteDistribution]: zwischenstand aller stimmen als balken
@@ -69,18 +70,74 @@ class _FoodVotingView extends ConsumerWidget {
     //    anzeige von selbst auf „beendet“
     final now = ref.watch(clockProvider).value ?? DateTime.now();
 
+    final isOpen = FoodVoting.isOpen(event, now);
+
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
         _DeadlineInfo(event: event, now: now),
+        // nach der frist ist das ergebnis das wichtigste -> gleich oben
+        if (!isOpen) ...[
+          const SizedBox(height: AppSpacing.sm),
+          _ResultCard(event: event),
+        ],
         const SizedBox(height: AppSpacing.lg),
-        _CategoryList(
-          eventId: event.id,
-          canVote: FoodVoting.isOpen(event, now),
-        ),
+        _CategoryList(eventId: event.id, canVote: isOpen),
         const SizedBox(height: AppSpacing.lg),
         _VoteDistribution(eventId: event.id),
       ],
+    );
+  }
+}
+
+/// karte mit dem ergebnis, nur nach der frist sichtbar.
+/// - ergebnis eingetragen -> „ergebnis: burger“
+/// - klare mehrheit, aber noch nicht eingetragen -> trotzdem schon zeigen
+///   (das eintragen erledigt `food_result_sync.dart` im hintergrund)
+/// - gleichstand oder keine stimmen -> hinweis, dass der gastgeber
+///   entscheidet
+class _ResultCard extends ConsumerWidget {
+  const _ResultCard({required this.event});
+
+  final EventModel event;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final votes = ref.watch(foodVotesProvider(event.id)).value ?? [];
+    final leading = FoodVoting.leadingCategories(votes);
+
+    // `??`: gespeichertes ergebnis, sonst die klare mehrheit (falls es eine
+    // gibt), sonst `null`
+    final result =
+        event.selectedFoodCategory ??
+        (leading.length == 1 ? leading.single : null);
+
+    final String text;
+    if (result != null) {
+      text = 'Ergebnis: $result';
+    } else if (leading.isEmpty) {
+      text = 'Niemand hat gewählt. Der Gastgeber entscheidet.';
+    } else {
+      text = 'Gleichstand: ${leading.join(', ')}. Der Gastgeber entscheidet.';
+    }
+
+    return Card(
+      // `primaryContainer`: hervorgehobene fläche aus dem theme
+      color: theme.colorScheme.primaryContainer,
+      child: ListTile(
+        leading: Icon(
+          result != null ? Icons.restaurant : Icons.balance,
+          color: theme.colorScheme.onPrimaryContainer,
+        ),
+        title: Text(
+          text,
+          key: const Key('foodResultText'),
+          style: theme.textTheme.titleMedium?.copyWith(
+            color: theme.colorScheme.onPrimaryContainer,
+          ),
+        ),
+      ),
     );
   }
 }
