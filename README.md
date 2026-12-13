@@ -1,6 +1,6 @@
 # Board-Gamer-App
 
-Mobile App zur Organisation regelmäßiger Brettspielabende einer festen Gruppe. Entstanden als Projektbericht im Kurs **DLBCSEMSE02_D** (IU Internationale Hochschule), Aufgabe 2 „Board-Gamer-App“.
+Mobile App zur Organisation regelmäßiger Brettspielabende einer festen Gruppe. Entstanden als Projektbericht für Aufgabe 2 „Board-Gamer-App“.
 
 Team: Enrico (E) · Roland (R)
 
